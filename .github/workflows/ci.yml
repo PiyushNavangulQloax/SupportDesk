@@ -94,6 +94,7 @@ jobs:
           PGPASSWORD=supportdesk_dev_password psql -h localhost -U supportdesk_user -d supportdesk -c "CREATE DATABASE supportdesk_test;" || true
           npx prisma migrate deploy
           DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy
+          DATABASE_URL="$TEST_DATABASE_URL" npm run seed
 
       - name: 10. Backend PostgreSQL Integration Tests
         run: |
