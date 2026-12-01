@@ -1,0 +1,2670 @@
+{
+  "info": {
+    "_postman_id": "7f8b9c0d-1e2f-4a3b-9c8d-0e1f2a3b4c5d",
+    "name": "SupportDesk API Testing \u2013 Day 20 Automated Suite",
+    "description": "Upgraded from Day 19 collection for Day 20 Automated API Testing & Week 4 Review.\n\nCovers all 23 registered endpoints + positive, negative, RBAC, response-time, schema, and request-chaining test cases across 7 folders.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Authentication",
+      "item": [
+        {
+          "name": "Register Customer Account",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Generate unique dynamic email and password so no credentials are hardcoded",
+                  "const ts = Date.now();",
+                  "const uniqueEmail = 'qa.customer.' + ts + '@example.com';",
+                  "const uniquePass = 'QaAuto!' + ts + 'Aa1';",
+                  "pm.environment.set('testEmail', uniqueEmail);",
+                  "pm.environment.set('testPassword', uniquePass);",
+                  "console.log('[QA Setup] Dynamic test customer generated: ' + uniqueEmail);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;",
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with standard { data, error, meta } envelope', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('data');",
+                  "    pm.expect(jsonData).to.have.property('error');",
+                  "    pm.expect(jsonData).to.have.property('meta');",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "});",
+                  "pm.test('Registered user has CUSTOMER role, valid UUID, and returns non-empty accessToken', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.have.property('user');",
+                  "    pm.expect(jsonData.data.accessToken).to.be.a('string');",
+                  "    pm.expect(jsonData.data.accessToken.length).to.be.above(0);",
+                  "    pm.expect(jsonData.data.user.id).to.match(UUID_REGEX);",
+                  "    pm.expect(jsonData.data.user.role).to.eql('CUSTOMER');",
+                  "    pm.expect(jsonData.data.user.isActive).to.eql(true);",
+                  "    pm.expect(jsonData.data.user).to.not.have.property('passwordHash');",
+                  "});",
+                  "const resJson = pm.response.json();",
+                  "if (resJson && resJson.data && resJson.data.accessToken) {",
+                  "    pm.environment.set('accessToken', resJson.data.accessToken);",
+                  "    pm.environment.set('customerToken', resJson.data.accessToken);",
+                  "    pm.environment.set('customerUserId', resJson.data.user.id);",
+                  "    pm.environment.set('userId', resJson.data.user.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Registers a fresh customer account using dynamically generated runtime email/password and stores JWT claims.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Jane QA Customer\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login User (Customer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;",
+                  "pm.test('Login returns 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON conforming to { data, error, meta } envelope', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.have.property('data');",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "});",
+                  "pm.test('Authentication token exists and is a non-empty string', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.have.property('accessToken');",
+                  "    pm.expect(jsonData.data.accessToken).to.be.a('string');",
+                  "    pm.expect(jsonData.data.accessToken.length).to.be.above(0);",
+                  "});",
+                  "pm.test('User profile has required properties and omits passwordHash', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    const u = jsonData.data.user;",
+                  "    pm.expect(u).to.be.an('object');",
+                  "    pm.expect(u.id).to.match(UUID_REGEX);",
+                  "    pm.expect(u.email).to.eql(pm.environment.get('testEmail'));",
+                  "    pm.expect(u.role).to.eql('CUSTOMER');",
+                  "    pm.expect(u.isActive).to.be.a('boolean');",
+                  "    pm.expect(u).to.not.have.property('passwordHash');",
+                  "});",
+                  "const resJson = pm.response.json();",
+                  "if (resJson && resJson.data && resJson.data.accessToken) {",
+                  "    pm.environment.set('accessToken', resJson.data.accessToken);",
+                  "    pm.environment.set('customerToken', resJson.data.accessToken);",
+                  "    pm.environment.set('customerUserId', resJson.data.user.id);",
+                  "    pm.environment.set('userId', resJson.data.user.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Authenticates the registered customer account, validates token presence/type, and updates environment tokens.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login Admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Admin login returns 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON and returns ADMIN JWT accessToken', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    pm.expect(jsonData.data.accessToken).to.be.a('string');",
+                  "    pm.expect(jsonData.data.accessToken.length).to.be.above(0);",
+                  "    pm.expect(jsonData.data.user.role).to.eql('ADMIN');",
+                  "    pm.expect(jsonData.data.user).to.not.have.property('passwordHash');",
+                  "});",
+                  "const resJson = pm.response.json();",
+                  "if (resJson && resJson.data && resJson.data.accessToken) {",
+                  "    pm.environment.set('adminToken', resJson.data.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Authenticates an Administrator via runtime environment variables (adminEmail/adminPassword) and captures adminToken.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login Agent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Agent login returns 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON and returns AGENT JWT accessToken', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    pm.expect(jsonData.data.accessToken).to.be.a('string');",
+                  "    pm.expect(jsonData.data.accessToken.length).to.be.above(0);",
+                  "    pm.expect(jsonData.data.user.role).to.eql('AGENT');",
+                  "    pm.expect(jsonData.data.user).to.not.have.property('passwordHash');",
+                  "});",
+                  "const resJson = pm.response.json();",
+                  "if (resJson && resJson.data && resJson.data.accessToken) {",
+                  "    pm.environment.set('agentToken', resJson.data.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Authenticates a Support Agent via runtime environment variables (agentEmail/agentPassword) and captures agentToken.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{agentEmail}}\",\n  \"password\": \"{{agentPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "[Negative] Register - Missing Required Name (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request for missing name', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with VALIDATION_ERROR details', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.null;",
+                  "    pm.expect(jsonData.error).to.be.an('object');",
+                  "    pm.expect(jsonData.error.code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Negative test: verifies POST /api/v1/auth/register rejects payloads missing required 'name' field with 400 VALIDATION_ERROR.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"negative.missingname@example.com\",\n  \"password\": \"{{testPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "[Negative] Login - Invalid Credentials (401)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('wrongPassword', 'WrongCred_' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Invalid credentials return 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Error envelope returns generic UNAUTHORIZED without leaking token', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.null;",
+                  "    pm.expect(jsonData.error.code).to.eql('UNAUTHORIZED');",
+                  "    pm.expect(jsonData.error.message).to.eql('Invalid email or password');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Negative test: verifies invalid password returns generic 401 UNAUTHORIZED (anti-enumeration). Consumes 4th of 5 allowed IP login attempts.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{wrongPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "[Negative] Protected Endpoint - Unauthenticated Request (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Unauthenticated request rejected with 401 Unauthorized', function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with UNAUTHORIZED error envelope', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.null;",
+                  "    pm.expect(jsonData.error.code).to.eql('UNAUTHORIZED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ]
+            },
+            "description": "Negative test: verifies protected endpoint rejects requests lacking an Authorization Bearer token with 401.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Users",
+      "item": [
+        {
+          "name": "List Users (Admin Only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;",
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with data array and pagination meta', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.an('array');",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    pm.expect(jsonData.meta.page).to.be.a('number');",
+                  "    pm.expect(jsonData.meta.limit).to.be.a('number');",
+                  "    pm.expect(jsonData.meta.total).to.be.a('number');",
+                  "    pm.expect(jsonData.meta.totalPages).to.be.a('number');",
+                  "});",
+                  "pm.test('User records have valid structure and omit passwordHash', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    jsonData.data.forEach(function (user) {",
+                  "        pm.expect(user).to.not.have.property('passwordHash');",
+                  "        pm.expect(user.id).to.match(UUID_REGEX);",
+                  "        pm.expect(user.email).to.be.a('string');",
+                  "        pm.expect(user.role).to.be.a('string');",
+                  "        pm.expect(user.isActive).to.be.a('boolean');",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users?page=1&limit=20&role=AGENT",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "role",
+                  "value": "AGENT"
+                }
+              ]
+            },
+            "description": "Retrieves paginated user directory as Administrator.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create User (Admin Only)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ts = Date.now();",
+                  "pm.variables.set('newAgentEmail', 'alex.agent.' + ts + '@supportdesk.internal');",
+                  "pm.variables.set('newAgentPassword', 'QaStaff!' + ts + 'Aa1');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;",
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with created AGENT user and redacted password', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    pm.expect(jsonData.data.id).to.match(UUID_REGEX);",
+                  "    pm.expect(jsonData.data.role).to.eql('AGENT');",
+                  "    pm.expect(jsonData.data.isActive).to.eql(true);",
+                  "    pm.expect(jsonData.data).to.not.have.property('passwordHash');",
+                  "});",
+                  "const resJson = pm.response.json();",
+                  "if (resJson && resJson.data && resJson.data.id) {",
+                  "    pm.environment.set('userId', resJson.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            },
+            "description": "Creates an AGENT user as Administrator and stores userId for chained retrieval/update.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Alex Tier 2 Agent\",\n  \"email\": \"{{newAgentEmail}}\",\n  \"password\": \"{{newAgentPassword}}\",\n  \"role\": \"AGENT\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get User by ID (Admin Only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;",
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON and returns user matching {{userId}}', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    pm.expect(jsonData.data.id).to.match(UUID_REGEX);",
+                  "    pm.expect(jsonData.data.id).to.eql(pm.environment.get('userId'));",
+                  "    pm.expect(jsonData.data.name).to.be.a('string');",
+                  "    pm.expect(jsonData.data.email).to.be.a('string');",
+                  "    pm.expect(jsonData.data.role).to.be.a('string');",
+                  "    pm.expect(jsonData.data.isActive).to.be.a('boolean');",
+                  "    pm.expect(jsonData.data).to.not.have.property('passwordHash');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{userId}}",
+                  "description": "User UUID"
+                }
+              ]
+            },
+            "description": "Retrieves user details by chained {{userId}}.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update User Profile (Admin Only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON and updated user attributes match request', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    pm.expect(jsonData.data.id).to.eql(pm.environment.get('userId'));",
+                  "    pm.expect(jsonData.data.name).to.eql('Alex Senior Agent (Updated)');",
+                  "    pm.expect(jsonData.data.role).to.eql('AGENT');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{userId}}",
+                  "description": "User UUID"
+                }
+              ]
+            },
+            "description": "Updates profile name/role for chained {{userId}}.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Alex Senior Agent (Updated)\",\n  \"role\": \"AGENT\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update User Status (Admin Only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON and user isActive status updated to false', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    pm.expect(jsonData.data.id).to.eql(pm.environment.get('userId'));",
+                  "    pm.expect(jsonData.data.isActive).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/:id/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id",
+                "status"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{userId}}",
+                  "description": "User UUID"
+                }
+              ]
+            },
+            "description": "Deactivates the disposable test user created in this run.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isActive\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "[Negative] List Users - Customer Forbidden (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Non-admin Customer rejected with 403 Forbidden', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with FORBIDDEN error envelope', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.null;",
+                  "    pm.expect(jsonData.error.code).to.eql('FORBIDDEN');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            },
+            "description": "Negative RBAC test: verifies Customer cannot access Admin-only GET /api/v1/users.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "[Negative] Get User - Invalid UUID Format (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Malformed UUID returns 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with VALIDATION_ERROR', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.null;",
+                  "    pm.expect(jsonData.error.code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/invalid-user-id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "invalid-user-id"
+              ]
+            },
+            "description": "Negative test: verifies malformed user ID param is rejected with 400 VALIDATION_ERROR.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "[Negative] Create User - Missing Required Fields (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Missing email/password returns 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with VALIDATION_ERROR', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.null;",
+                  "    pm.expect(jsonData.error.code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            },
+            "description": "Negative test: verifies Admin POST /api/v1/users validates required email and password fields.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Incomplete User\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Tickets",
+      "item": [
+        {
+          "name": "Create Support Ticket",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;",
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON and ticket ID is returned', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    pm.expect(jsonData.data).to.be.an('object');",
+                  "    pm.expect(jsonData.data.id).to.match(UUID_REGEX);",
+                  "});",
+                  "pm.test('Ticket properties, status, priority, and creator match API contract', function () {",
+                  "    const t = pm.response.json().data;",
+                  "    pm.expect(t.title).to.eql('Cannot access billing portal after password reset');",
+                  "    pm.expect(t.status).to.eql('OPEN');",
+                  "    pm.expect(t.priority).to.eql('P2');",
+                  "    pm.expect(t.category).to.eql('Billing');",
+                  "    pm.expect(t.createdById).to.eql(pm.environment.get('customerUserId'));",
+                  "    pm.expect(t.createdAt).to.be.a('string');",
+                  "});",
+                  "const resJson = pm.response.json();",
+                  "if (resJson && resJson.data && resJson.data.id) {",
+                  "    pm.environment.set('ticketId', resJson.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ]
+            },
+            "description": "Creates a new support ticket as authenticated customer and stores ticketId for chained workflow.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Cannot access billing portal after password reset\",\n  \"description\": \"Encountering error 403 when attempting to download November invoice PDF.\",\n  \"priority\": \"P2\",\n  \"category\": \"Billing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Ticket by ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;",
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON and matches chained ticketId', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const t = pm.response.json().data;",
+                  "    pm.expect(t.id).to.match(UUID_REGEX);",
+                  "    pm.expect(t.id).to.eql(pm.environment.get('ticketId'));",
+                  "    pm.expect(t.title).to.be.a('string');",
+                  "    pm.expect(['OPEN', 'IN_PROGRESS', 'WAITING_ON_CUSTOMER', 'RESOLVED', 'CLOSED']).to.include(t.status);",
+                  "    pm.expect(['P1', 'P2', 'P3', 'P4']).to.include(t.priority);",
+                  "    pm.expect(t.createdBy).to.be.an('object');",
+                  "    pm.expect(t.createdBy.id).to.eql(pm.environment.get('customerUserId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{ticketId}}",
+                  "description": "Ticket UUID"
+                }
+              ]
+            },
+            "description": "Retrieves created ticket using chained {{ticketId}}.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update Ticket",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON and ticket priority updated to P1', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    pm.expect(jsonData.data.id).to.eql(pm.environment.get('ticketId'));",
+                  "    pm.expect(jsonData.data.priority).to.eql('P1');",
+                  "    pm.expect(jsonData.data.category).to.eql('Billing');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{ticketId}}",
+                  "description": "Ticket UUID"
+                }
+              ]
+            },
+            "description": "Updates priority on chained {{ticketId}} from P2 to P1.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"priority\": \"P1\",\n  \"category\": \"Billing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Verify Updated Ticket Persistence",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Updated ticket fields (priority=P1) persisted in database', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const t = pm.response.json().data;",
+                  "    pm.expect(t.id).to.eql(pm.environment.get('ticketId'));",
+                  "    pm.expect(t.priority).to.eql('P1');",
+                  "    pm.expect(t.category).to.eql('Billing');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{ticketId}}",
+                  "description": "Ticket UUID"
+                }
+              ]
+            },
+            "description": "Chaining verification step: re-fetches {{ticketId}} to confirm PATCH updates persisted.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List Tickets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with paginated tickets list and tenant isolation', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.an('array');",
+                  "    pm.expect(jsonData.meta.pagination).to.be.an('object');",
+                  "    pm.expect(jsonData.meta.pagination.page).to.be.a('number');",
+                  "    pm.expect(jsonData.meta.pagination.limit).to.be.a('number');",
+                  "    pm.expect(jsonData.meta.pagination.total).to.be.a('number');",
+                  "    const cid = pm.environment.get('customerUserId');",
+                  "    jsonData.data.forEach(function (t) { pm.expect(t.createdById).to.eql(cid); });",
+                  "    const ids = jsonData.data.map(function (t) { return t.id; });",
+                  "    pm.expect(ids).to.include(pm.environment.get('ticketId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets?page=1&limit=20&sortBy=createdAt&sortOrder=desc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "createdAt"
+                },
+                {
+                  "key": "sortOrder",
+                  "value": "desc"
+                }
+              ]
+            },
+            "description": "Lists tickets as authenticated Customer and verifies tenant isolation and presence of chained {{ticketId}}.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Ticket Dashboard Stats",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON and returns CUSTOMER metric counts', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    pm.expect(jsonData.data.role).to.eql('CUSTOMER');",
+                  "    pm.expect(jsonData.data.counts).to.be.an('object');",
+                  "    pm.expect(jsonData.data.counts.total).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "stats"
+              ]
+            },
+            "description": "Fetches role-scoped ticket summary stats.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "[Negative] Create Ticket - Invalid Payload (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Invalid ticket payload rejected with 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with VALIDATION_ERROR details', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.null;",
+                  "    pm.expect(jsonData.error.code).to.eql('VALIDATION_ERROR');",
+                  "    pm.expect(jsonData.error.details).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ]
+            },
+            "description": "Negative test: tests title < 3 chars, missing description, and invalid priority enum P99.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"AB\",\n  \"priority\": \"P99\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "[Negative] Update Ticket - Customer Status Change Forbidden (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Customer attempting to close ticket rejected with 403 Forbidden', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with FORBIDDEN error envelope', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.null;",
+                  "    pm.expect(jsonData.error.code).to.eql('FORBIDDEN');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{ticketId}}",
+                  "description": "Ticket UUID"
+                }
+              ]
+            },
+            "description": "Negative RBAC test: verifies Customers cannot update ticket status or assigneeId.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CLOSED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "[Negative] Get Ticket - Invalid UUID Format (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Invalid ticket UUID rejected with 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with VALIDATION_ERROR', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.null;",
+                  "    pm.expect(jsonData.error.code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/not-a-valid-uuid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "not-a-valid-uuid"
+              ]
+            },
+            "description": "Negative test: verifies invalid ticket ID path param returns 400 VALIDATION_ERROR.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Ticket (Admin Cleanup on Disposable Ticket)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Create a fresh unencumbered disposable ticket so {{ticketId}} stays intact for Comments and AI tests",
+                  "const baseUrl = pm.environment.get('baseUrl') || 'http://localhost:3000';",
+                  "const customerToken = pm.environment.get('customerToken') || pm.environment.get('accessToken');",
+                  "pm.sendRequest({",
+                  "    url: baseUrl + '/api/v1/tickets',",
+                  "    method: 'POST',",
+                  "    header: {",
+                  "        'Content-Type': 'application/json',",
+                  "        'Authorization': 'Bearer ' + customerToken",
+                  "    },",
+                  "    body: {",
+                  "        mode: 'raw',",
+                  "        raw: JSON.stringify({",
+                  "            title: 'Disposable ticket for DELETE verification',",
+                  "            description: 'Temporary ticket created in pre-request script to test DELETE cleanup safely.',",
+                  "            priority: 'P3',",
+                  "            category: 'General'",
+                  "        })",
+                  "    }",
+                  "}, function (err, res) {",
+                  "    if (!err && res.code === 201) {",
+                  "        pm.variables.set('targetDeleteId', res.json().data.id);",
+                  "    }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Disposable ticket successfully deleted (HTTP 200 OK)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON confirming deletion', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    pm.expect(jsonData.data.deleted).to.eql(true);",
+                  "    pm.expect(jsonData.data.id).to.eql(pm.variables.get('targetDeleteId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{targetDeleteId}}",
+                  "description": "Disposable Ticket UUID"
+                }
+              ]
+            },
+            "description": "Admin-only cleanup test on an unencumbered disposable ticket (tickets with comments cannot be deleted due to foreign-key relation guard).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Comments",
+      "item": [
+        {
+          "name": "Create Comment on Ticket",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;",
+                  "pm.test('Status code is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON and comment matches ticketId, authorId, and schema', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    const c = jsonData.data;",
+                  "    pm.expect(c.id).to.match(UUID_REGEX);",
+                  "    pm.expect(c.ticketId).to.eql(pm.environment.get('ticketId'));",
+                  "    pm.expect(c.authorId).to.eql(pm.environment.get('customerUserId'));",
+                  "    pm.expect(c.body).to.eql('Investigating payment gateway logs on server EU-2. Issue confirmed.');",
+                  "    pm.expect(c.isInternal).to.eql(false);",
+                  "    pm.expect(c.author).to.be.an('object');",
+                  "    pm.expect(c.author.id).to.eql(pm.environment.get('customerUserId'));",
+                  "});",
+                  "const resJson = pm.response.json();",
+                  "if (resJson && resJson.data && resJson.data.id) {",
+                  "    pm.environment.set('commentId', resJson.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/:ticketId/comments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                ":ticketId",
+                "comments"
+              ],
+              "variable": [
+                {
+                  "key": "ticketId",
+                  "value": "{{ticketId}}",
+                  "description": "Parent ticket UUID"
+                }
+              ]
+            },
+            "description": "Creates a public comment on chained {{ticketId}} and stores {{commentId}}.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"Investigating payment gateway logs on server EU-2. Issue confirmed.\",\n  \"isInternal\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List Comments for Ticket",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;",
+                  "pm.test('Status code is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON containing created {{commentId}} and valid schema', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.error).to.be.null;",
+                  "    pm.expect(jsonData.data).to.be.an('array');",
+                  "    pm.expect(jsonData.data.length).to.be.above(0);",
+                  "    const ids = jsonData.data.map(function (c) { return c.id; });",
+                  "    pm.expect(ids).to.include(pm.environment.get('commentId'));",
+                  "    jsonData.data.forEach(function (c) {",
+                  "        pm.expect(c.id).to.match(UUID_REGEX);",
+                  "        pm.expect(c.ticketId).to.eql(pm.environment.get('ticketId'));",
+                  "        pm.expect(c.body).to.be.a('string');",
+                  "        pm.expect(c.isInternal).to.be.a('boolean');",
+                  "    });",
+                  "});",
+                  "pm.test('Internal staff notes are never exposed to Customer', function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    const internalNotes = jsonData.data.filter(function (c) { return c.isInternal === true; });",
+                  "    pm.expect(internalNotes.length).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/:ticketId/comments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                ":ticketId",
+                "comments"
+              ],
+              "variable": [
+                {
+                  "key": "ticketId",
+                  "value": "{{ticketId}}",
+                  "description": "Parent ticket UUID"
+                }
+              ]
+            },
+            "description": "Retrieves comments for chained {{ticketId}}, verifies created {{commentId}} exists, and validates internal-note secrecy.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "[Negative] Create Comment - Customer Internal Note Forbidden (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Customer posting internal note rejected with 403 Forbidden', function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with FORBIDDEN error envelope', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.null;",
+                  "    pm.expect(jsonData.error.code).to.eql('FORBIDDEN');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/:ticketId/comments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                ":ticketId",
+                "comments"
+              ],
+              "variable": [
+                {
+                  "key": "ticketId",
+                  "value": "{{ticketId}}",
+                  "description": "Parent ticket UUID"
+                }
+              ]
+            },
+            "description": "Negative RBAC test: confirms Customers cannot set isInternal: true on comments.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"Unauthorized internal note attempt\",\n  \"isInternal\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "[Negative] Create Comment - Empty Body (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Empty/whitespace comment body rejected with 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with VALIDATION_ERROR', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.null;",
+                  "    pm.expect(jsonData.error.code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/:ticketId/comments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                ":ticketId",
+                "comments"
+              ],
+              "variable": [
+                {
+                  "key": "ticketId",
+                  "value": "{{ticketId}}",
+                  "description": "Parent ticket UUID"
+                }
+              ]
+            },
+            "description": "Negative test: confirms empty/trimmed comment bodies fail Zod validation with 400.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "[Negative] List Comments - Invalid Ticket UUID (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Malformed ticketId rejected with 400 Bad Request', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test('Response is valid JSON with VALIDATION_ERROR', function () {",
+                  "    pm.response.to.be.json;",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.null;",
+                  "    pm.expect(jsonData.error.code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/bad-ticket-uuid/comments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "bad-ticket-uuid",
+                "comments"
+              ]
+            },
+            "description": "Negative test: verifies malformed ticketId path param in comments route returns 400 VALIDATION_ERROR.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. AI Assistant",
+      "description": "AI-powered assist features mounted under `/api/v1/tickets/:id/ai`. Strictly restricted to staff roles (AGENT and ADMIN). Customers receive 403 Forbidden. Rate-limited to 10 requests per minute per user.",
+      "item": [
+        {
+          "name": "Suggest Reply Stream (SSE - Staff Only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type is text/event-stream for SSE delivery\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"text/event-stream\");",
+                  "});",
+                  "",
+                  "pm.test(\"SSE stream delivers data chunks and terminates with [DONE]\", function () {",
+                  "    const rawText = pm.response.text();",
+                  "    pm.expect(rawText).to.include(\"data:\");",
+                  "    pm.expect(rawText).to.include(\"[DONE]\");",
+                  "",
+                  "    // Safely parse completion metadata chunk from SSE event lines without crashing JSON parser",
+                  "    const lines = rawText.split(\"\\n\");",
+                  "    let completionFound = false;",
+                  "    for (let i = 0; i < lines.length; i++) {",
+                  "        const line = lines[i].trim();",
+                  "        if (line.startsWith(\"data: \") && line.includes('\"done\":true')) {",
+                  "            try {",
+                  "                const parsed = JSON.parse(line.substring(6));",
+                  "                pm.expect(parsed.done).to.eql(true);",
+                  "                pm.expect(parsed).to.have.property(\"model\");",
+                  "                pm.expect(parsed).to.have.property(\"usage\");",
+                  "                completionFound = true;",
+                  "            } catch (e) {}",
+                  "        }",
+                  "    }",
+                  "    pm.expect(completionFound, \"Expected an SSE completion chunk with done: true and usage metrics\").to.be.true;",
+                  "});",
+                  "pm.test(\"SSE response completes within acceptable AI timeout (< 10000ms)\", function () { pm.expect(pm.response.responseTime).to.be.below(10000); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{agentToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"instructions\": \"Be polite and empathetic. Inform the customer that their billing account permission has been corrected.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/:id/ai/suggest-reply",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                ":id",
+                "ai",
+                "suggest-reply"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{ticketId}}",
+                  "description": "Ticket UUID"
+                }
+              ]
+            },
+            "description": "Feature A: Streams draft reply suggestion using Server-Sent Events (SSE).\n\nSpecial Handling:\n- Returns `Content-Type: text/event-stream; charset=utf-8`.\n- Exclusively staff only (AGENT, ADMIN). Customers receive 403 Forbidden.\n- Rate limit: 10 requests/minute per user.\n- Guardrails: Masks customer emails, redacts private staff notes, and enforces input content moderation."
+          },
+          "response": []
+        },
+        {
+          "name": "Auto-Categorize & Priority (Staff Only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Returns structured category, priority, and reasoning proposal\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.have.property(\"category\");",
+                  "    pm.expect(jsonData.data).to.have.property(\"priority\");",
+                  "    pm.expect(jsonData.data).to.have.property(\"reasoning\");",
+                  "    pm.expect([\"Technical\", \"Billing\", \"Account\", \"General\", \"Feature Request\"]).to.include(jsonData.data.category);",
+                  "    pm.expect([\"P1\", \"P2\", \"P3\", \"P4\"]).to.include(jsonData.data.priority);",
+                  "});",
+                  "",
+                  "pm.test(\"Metadata contains model, promptVersion, and telemetry usage\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.meta).to.have.property(\"model\");",
+                  "    pm.expect(jsonData.meta).to.have.property(\"promptVersion\");",
+                  "    pm.expect(jsonData.meta).to.have.property(\"usage\");",
+                  "});",
+                  "pm.test(\"Response is valid JSON and within AI timeout (< 10000ms)\", function () { pm.response.to.be.json; pm.expect(pm.response.responseTime).to.be.below(10000); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{agentToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/tickets/:id/ai/categorize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                ":id",
+                "ai",
+                "categorize"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{ticketId}}",
+                  "description": "Ticket UUID"
+                }
+              ]
+            },
+            "description": "Feature B: Proposes categorization and priority classification for human agent triage.\n\nBehavior:\n- Read-only proposal. Does NOT mutate the ticket in the database.\n- Exclusively staff only (AGENT, ADMIN). Customers receive 403 Forbidden.\n- Rate limit: 10 requests/minute per user."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Audit Logs",
+      "description": "Security and lifecycle audit event inspection. Strictly restricted to users with ADMIN role.",
+      "item": [
+        {
+          "name": "List Audit Logs (Admin Only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () { pm.expect(pm.response.responseTime).to.be.below(2000); });",
+                  "pm.test('Response is valid JSON', function () { pm.response.to.be.json; });",
+                  "",
+                  "pm.test(\"Returns array of audit records with actor details and pagination\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data).to.be.an(\"array\");",
+                  "    pm.expect(jsonData.meta).to.have.property(\"pagination\");",
+                  "    pm.expect(jsonData.meta.pagination).to.have.property(\"total\");",
+                  "});",
+                  "",
+                  "pm.test(\"Audit entries contain expected action and targetType attributes\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    if (jsonData.data.length > 0) {",
+                  "        const log = jsonData.data[0];",
+                  "        pm.expect(log).to.have.property(\"id\");",
+                  "        pm.expect(log).to.have.property(\"action\");",
+                  "        pm.expect(log).to.have.property(\"targetType\");",
+                  "        pm.expect(log).to.have.property(\"createdAt\");",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/audit-logs?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "audit-logs"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Page number (min 1)"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Items per page (1-100)"
+                },
+                {
+                  "key": "action",
+                  "value": "TICKET_CREATED",
+                  "disabled": true,
+                  "description": "Filter by action"
+                },
+                {
+                  "key": "targetType",
+                  "value": "TICKET",
+                  "disabled": true,
+                  "description": "Filter by target entity type"
+                }
+              ]
+            },
+            "description": "Queries system audit logs.\n\nRestricted to ADMIN role. Customers and Agents receive 403 Forbidden.\nTracks actions such as USER_CREATED, USER_ROLE_UPDATED, USER_ACTIVATED, USER_DEACTIVATED, TICKET_CREATED, TICKET_UPDATED, TICKET_DELETED."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "7. Health & Documentation",
+      "description": "Root-level health monitoring, container orchestrator probes, raw OpenAPI JSON specification, and interactive Swagger UI portal. All endpoints are public.",
+      "item": [
+        {
+          "name": "Overall Service Health Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK (Service Healthy)\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Response is valid JSON and within 2000ms\", function () {",
+                  "    pm.response.to.be.json;",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test(\"Dependencies status is ok with PostgreSQL and Redis up\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data.status).to.eql(\"ok\");",
+                  "    pm.expect(jsonData.data.checks.database.status).to.eql(\"up\");",
+                  "    pm.expect(jsonData.data.checks.redis.status).to.eql(\"up\");",
+                  "    pm.expect(jsonData.data.checks.database.latencyMs).to.be.a(\"number\");",
+                  "    pm.expect(jsonData.data.checks.redis.latencyMs).to.be.a(\"number\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Primary operational health check.\n\nChecks real-time connectivity to PostgreSQL and Redis with a 2000ms timeout.\n- 200 OK: All dependencies operational (`status: \"ok\"`).\n- 503 Service Unavailable: One or more critical dependencies unavailable (`status: \"degraded\"`). QA assertion strictly enforces 200 OK for successful health."
+          },
+          "response": []
+        },
+        {
+          "name": "Liveness Probe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Process is alive and reports uptime\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data.status).to.eql(\"ok\");",
+                  "    pm.expect(jsonData.data.uptime).to.be.a(\"number\");",
+                  "    pm.expect(jsonData.data.timestamp).to.be.a(\"string\");",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () { pm.expect(pm.response.responseTime).to.be.below(2000); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/live",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "live"
+              ]
+            },
+            "description": "Liveness probe for orchestrators (Kubernetes / Docker).\n\nFast verification that the Express process event loop is active and not deadlocked."
+          },
+          "response": []
+        },
+        {
+          "name": "Readiness Probe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Readiness probe indicates ready (HTTP 200 OK)\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Response is valid JSON and within 2000ms\", function () {",
+                  "    pm.response.to.be.json;",
+                  "    pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "pm.test(\"Service is ready with database and redis up\", function () {",
+                  "    const jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.data.status).to.eql(\"ready\");",
+                  "    pm.expect(jsonData.data.database).to.eql(\"up\");",
+                  "    pm.expect(jsonData.data.redis).to.eql(\"up\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
+            },
+            "description": "Readiness probe for load balancers.\n\nVerifies that both PostgreSQL and Redis are online and ready to accept live traffic. QA assertion strictly enforces 200 OK."
+          },
+          "response": []
+        },
+        {
+          "name": "OpenAPI 3.0.3 Specification (JSON)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Content-Type is application/json\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\");",
+                  "});",
+                  "",
+                  "pm.test(\"Valid OpenAPI 3.0.3 specification object\", function () {",
+                  "    const spec = pm.response.json();",
+                  "    pm.expect(spec.openapi).to.eql(\"3.0.3\");",
+                  "    pm.expect(spec.info.title).to.eql(\"SupportDesk API\");",
+                  "    pm.expect(spec).to.have.property(\"paths\");",
+                  "    pm.expect(spec).to.have.property(\"components\");",
+                  "});",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () { pm.expect(pm.response.responseTime).to.be.below(2000); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/docs/openapi.json",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "docs",
+                "openapi.json"
+              ]
+            },
+            "description": "Raw OpenAPI 3.0.3 specification document for SupportDesk REST API."
+          },
+          "response": []
+        },
+        {
+          "name": "Swagger UI Documentation Portal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK or 301/302 Redirect\", function () {",
+                  "    pm.expect([200, 301, 302]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test(\"HTML content contains Swagger UI bundle\", function () {",
+                  "        pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"text/html\");",
+                  "        pm.expect(pm.response.text()).to.include(\"swagger-ui\");",
+                  "    });",
+                  "}",
+                  "pm.test('Response time is acceptable (< 2000ms)', function () { pm.expect(pm.response.responseTime).to.be.below(2000); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/docs/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "docs",
+                ""
+              ]
+            },
+            "description": "Interactive HTML Swagger UI API explorer.\n\nPublicly accessible without authentication."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
