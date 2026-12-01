@@ -89,10 +89,11 @@ jobs:
         run: npm --prefix apps/api run test:jest -- tests/ai.guardrails.spec.ts tests/ai.feature.spec.ts tests/gemini.client.spec.ts tests/ai.evaluation.spec.ts tests/docs.spec.ts
 
       - name: 9. Initialize CI Test Database
+        working-directory: apps/api
         run: |
           PGPASSWORD=supportdesk_dev_password psql -h localhost -U supportdesk_user -d supportdesk -c "CREATE DATABASE supportdesk_test;" || true
-          npx --prefix apps/api prisma migrate deploy
-          DATABASE_URL="$TEST_DATABASE_URL" npx --prefix apps/api prisma migrate deploy
+          npx prisma migrate deploy
+          DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy
 
       - name: 10. Backend PostgreSQL Integration Tests
         run: |
