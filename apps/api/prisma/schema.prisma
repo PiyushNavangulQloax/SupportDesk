@@ -46,6 +46,7 @@ model User {
   email        String   @unique @db.VarChar(255)
   passwordHash String   @db.VarChar(255)
   role         UserRole @default(CUSTOMER)
+  isActive     Boolean  @default(true)
   createdAt    DateTime @default(now()) @db.Timestamptz(6)
   updatedAt    DateTime @default(now()) @updatedAt @db.Timestamptz(6)
 

@@ -63,52 +63,76 @@ function pick<T>(arr: readonly T[] | T[], index: number): T {
 // ---------------------------------------------------------------------------
 // Seed data definitions
 // ---------------------------------------------------------------------------
+// Fictional seed data
+// ---------------------------------------------------------------------------
+
+// Bcrypt hash for standard development password "Password123!" (12 rounds)
+const DEFAULT_DEV_PASSWORD_HASH = "$2b$12$GrMRD0d6VSejP1uk4L.CRONs71d.b7wBb8saC.6JKE4KOzHwrueTq";
 
 const USER_SEEDS = [
   // --- customers (4) ---
   {
     name: "Alice Moreau",
     email: "alice.moreau@example.com",
-    passwordHash: "DEV_ONLY:alice-placeholder-hash",
+    passwordHash: DEFAULT_DEV_PASSWORD_HASH,
     role: UserRole.CUSTOMER,
   },
   {
     name: "Ben Okafor",
     email: "ben.okafor@example.com",
-    passwordHash: "DEV_ONLY:ben-placeholder-hash",
+    passwordHash: DEFAULT_DEV_PASSWORD_HASH,
     role: UserRole.CUSTOMER,
   },
   {
     name: "Clara Nguyen",
     email: "clara.nguyen@example.com",
-    passwordHash: "DEV_ONLY:clara-placeholder-hash",
+    passwordHash: DEFAULT_DEV_PASSWORD_HASH,
     role: UserRole.CUSTOMER,
   },
   {
     name: "David Singh",
     email: "david.singh@example.com",
-    passwordHash: "DEV_ONLY:david-placeholder-hash",
+    passwordHash: DEFAULT_DEV_PASSWORD_HASH,
     role: UserRole.CUSTOMER,
   },
   // --- agents (2) ---
   {
     name: "Priya Kapoor",
     email: "priya.kapoor@supportdesk.internal",
-    passwordHash: "DEV_ONLY:priya-placeholder-hash",
+    passwordHash: DEFAULT_DEV_PASSWORD_HASH,
     role: UserRole.AGENT,
   },
   {
     name: "James Whitfield",
     email: "james.whitfield@supportdesk.internal",
-    passwordHash: "DEV_ONLY:james-placeholder-hash",
+    passwordHash: DEFAULT_DEV_PASSWORD_HASH,
     role: UserRole.AGENT,
   },
   // --- admin (1) ---
   {
     name: "Sofia Admin",
     email: "sofia.admin@supportdesk.internal",
-    passwordHash: "DEV_ONLY:sofia-placeholder-hash",
+    passwordHash: DEFAULT_DEV_PASSWORD_HASH,
     role: UserRole.ADMIN,
+  },
+  // --- standard demo accounts (3) ---
+  {
+    name: "SupportDesk Admin",
+    email: "admin@supportdesk.com",
+    passwordHash: DEFAULT_DEV_PASSWORD_HASH,
+    role: UserRole.ADMIN,
+  },
+  {
+    name: "SupportDesk Agent",
+    email: "agent@supportdesk.com",
+    passwordHash: DEFAULT_DEV_PASSWORD_HASH,
+    role: UserRole.AGENT,
+  },
+  {
+    name: "SupportDesk Customer",
+    email: "customer@supportdesk.com",
+    passwordHash: DEFAULT_DEV_PASSWORD_HASH,
+    role: UserRole.CUSTOMER,
   },
 ] as const;
 

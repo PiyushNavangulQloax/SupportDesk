@@ -19,6 +19,9 @@ export const envSchema = z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
 
+    // Test-only controlled login rate-limit override (ignored in production, where max is locked to 5)
+    AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1000).default(5),
+
     // Google Gemini AI Configuration (Backend Only)
     GEMINI_API_KEY: z.string().trim().optional(),
     AI_MODEL: z.string().trim().min(1).default("gemini-3.5-flash-lite"),

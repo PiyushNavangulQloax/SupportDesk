@@ -111,8 +111,8 @@ flowchart LR
 
 ## 8. Collection Runner Execution
 
-- **Status:** **BLOCKED in automated CLI environment** (Postman Desktop GUI interactive Collection Runner requires desktop UI session; cannot be operated headlessly by CLI agent tooling).
-- **Parity Verification:** Verified `/Applications/Postman.app` exists on macOS for interactive developer use; full execution parity (`Collection v2.1.0` + `Environment` scripts, pre-request scripts, chaining, and all 125 assertions) was verified via Newman CLI v6.2.3.
+- **Status:** **PASSED — Manual Postman Desktop GUI execution completed** (see **Section 17**: `SupportDesk REST API`, 1 iteration, 28 requests, **52/52** assertions passed, 0 failed, 0 errors, 0 skipped, `1.87s`; screenshot file `reports/day-20/postman-desktop-runner-success.png` is pending manual save in the repository).
+- **Newman CLI Parity (`docs/qa/postman/SupportDesk-API-Collection.json`):** Executed all 38 requests (+1 pre-request disposable ticket = 39 HTTP calls) and all 125 assertions via Newman CLI v6.2.3 (`0` failures).
 
 ---
 
@@ -155,7 +155,7 @@ newman run docs/qa/postman/SupportDesk-API-Collection.json \
 | **Passed assertions** | 125 (100%) |
 | **Failed assertions** | 0 |
 | **Skipped requests** | 0 |
-| **Collection Runner status** | BLOCKED (Headless CLI environment cannot drive Postman Desktop GUI; interactive instructions documented) |
+| **Collection Runner status** | PASSED (`SupportDesk REST API`: 1 iteration, 28 requests, 52/52 assertions passed, 0 failed, 0 errors, 0 skipped, 1.87s — see Section 17) |
 | **Newman status** | PASSED (`newman 6.2.3`, exit code `0`, 4s total duration, 92ms avg response time) |
 | **HTML report generated** | YES (`reports/day-20/newman-report.html`, secret-sanitized) |
 
@@ -176,7 +176,7 @@ newman run docs/qa/postman/SupportDesk-API-Collection.json \
 
 ## 13. Known Limitations
 
-1. **Desktop Postman Collection Runner**: Not executable directly from a headless CLI session; manual import and run required for GUI screenshot verification.
+1. **Desktop Postman Collection Runner**: Not executable directly from a headless CLI session; manual GUI run has been completed (Section 17), while saving `reports/day-20/postman-desktop-runner-success.png` inside the repository remains pending.
 2. **Comment Cleanup**: No `DELETE /api/v1/tickets/:ticketId/comments/:commentId` endpoint exists, and tickets with comments cannot be deleted (`400 Bad Request` relation guard).
 3. **Login Rate Limiting Across Rapid Re-Runs**: Maximum 5 `/api/v1/auth/login` calls per 15 minutes per IP; running the 4-login suite twice consecutively within 15 minutes triggers HTTP 429 on run 2.
 4. **No `/api/v1/auth/me` Endpoint**: SupportDesk exposes user lookup only via `GET /api/v1/users/:id` (`ADMIN`-only), and `user.schema.ts` rejects deterministic seeded UUIDs.
@@ -223,3 +223,55 @@ newman run docs/qa/postman/SupportDesk-API-Collection.json \
     Committed tokens, passwords, or `.env` secrets remain permanently in Git history, exposing databases, JWT signing keys (`JWT_SECRET`), Gemini API keys, and admin/staff accounts to anyone with repository read access.
 15. **What is regression testing?**
     Re-running previously passing automated tests (such as SupportDesk's 38-request Newman suite plus `npm --prefix apps/api run test`) after code changes or bug fixes to ensure existing functionality (auth, RBAC, tenant isolation, ticket CRUD, comments, health checks) did not break.
+
+---
+
+## 16. Postman Desktop Runner Failure Diagnosis & Remediation (`SupportDesk REST API`)
+
+Following the Day 20 Postman Desktop execution of [`postman/SupportDesk-API.postman_collection.json`](../../postman/SupportDesk-API.postman_collection.json) (`SupportDesk REST API`, 28 requests / 50 assertions) against `SupportDesk - Local Environment` (`http://localhost:5001`), the run originally reported **43 passed, 7 failed, 3 script errors**.
+
+### 16.1 Exact Root Causes Identified
+1. **`Health Check` Schema Drift (1 assertion failure):** Expected flat `json.status` / `json.timestamp`, whereas `GET /health` returns `{ data: { status: "ok", timestamp, ... }, error: null, meta: {} }`.
+2. **`401 Unauthorized (No Token)` Envelope Mismatch (1 assertion failure):** Expected `json.success === false`, whereas SupportDesk's `errorResponse()` helper returns `{ data: null, error: { code: "UNAUTHORIZED", message }, meta: {} }`.
+3. **Login Rate Limiter Saturation Across Repeated Runs (4 assertion failures):** `POST /api/v1/auth/login` limits localhost `127.0.0.1` to 5 requests per 15 minutes. Running 4 logins (`Jane`, `Bob`, `Priya`, `Sofia`) twice within 15 minutes caused `Login Customer B (Bob)`, `Login Agent (Priya)`, and `Login Admin (Sofia)` to receive HTTP `429 TOO_MANY_REQUESTS`.
+4. **Unsafe JSON Property Access (3 `TypeError`s + 1 cascade assertion failure):** Auth scripts accessed `json.data.accessToken` and `json.data.user.role` unconditionally before checking `pm.response.code === 200` and object existence, throwing `Cannot read properties of null` on `429` responses.
+
+### 16.2 Fixes Implemented
+- **Controlled Non-Production Test Rate-Limit Config ([`apps/api/src/config/env.ts`](../../apps/api/src/config/env.ts), [`apps/api/src/middleware/rateLimiter.ts`](../../apps/api/src/middleware/rateLimiter.ts)):** Added optional `AUTH_RATE_LIMIT_MAX` (default `5`), strictly locked to `5` when `NODE_ENV === "production"` (`env.NODE_ENV === "production" ? 5 : env.AUTH_RATE_LIMIT_MAX`). Local test runs can launch with `AUTH_RATE_LIMIT_MAX=50` without weakening production security or changing default unit-test behavior.
+- **Collection Scripts & Null-Safety ([`postman/SupportDesk-API.postman_collection.json`](../../postman/SupportDesk-API.postman_collection.json)):**
+  - Updated `Health Check` (`json.data.status`, `json.data.timestamp`, `json.error === null`) and `401 Unauthorized (No Token)` (`json.data === null`, `json.error.code === "UNAUTHORIZED"`).
+  - Added pre-request stale-token purging (`pm.environment.unset(...)`) before logins and JWT expiry checks on session start so stale tokens are never reused.
+  - Wrapped `pm.response.json()` in `try/catch` and validated `pm.response.code` + `json.data` / `json.data.user` before property reads across all 28 requests, saving tokens only on valid `200`/`201` responses.
+
+### 16.3 Verified Test Evidence (Post-Fix)
+- **Backend Typecheck (`npm --prefix apps/api run typecheck`):** Passed (`0` errors).
+- **Backend Node Security & Unit Suites (`npm --prefix apps/api run test:node`):** `128` passed, `0` failed (including `perimeter-security.test.ts` rate limiter checks).
+- **Backend Jest Health & Integration Suites (`NODE_ENV=test npm --prefix apps/api run test:jest -- tests/health.logging.spec.ts tests/integration.spec.ts`):** `38` passed, `0` failed.
+- **Newman Single-Iteration Run (`postman/SupportDesk-API.postman_collection.json` against `AUTH_RATE_LIMIT_MAX=50` on port `5001`):** `28` requests, `52` assertions, **`52` passed, `0` failed, `0` script errors, `0` skipped (`1496ms`, `43ms` avg)**.
+- **Newman Multi-Iteration Run (`--iteration-count 2`):** `56` requests (8 consecutive logins), **`104/104` assertions passed, `0` failed, `0` errors (`2.9s`)**.
+- **Sanitized Reports:** [`reports/day-20/newman-rest-api-cli.txt`](../../reports/day-20/newman-rest-api-cli.txt) and [`reports/day-20/newman-rest-api-report.html`](../../reports/day-20/newman-rest-api-report.html) (`0` leaked JWTs or passwords).
+
+### 16.4 Remaining Limitations
+- **Postman Desktop Screenshot File Placement:** Interactive Postman Desktop GUI Collection Runner verification has been completed (see Section 17: 28 requests, **52/52** assertions passed, `1.87s`). Saving the manually captured screenshot to `reports/day-20/postman-desktop-runner-success.png` remains pending, and running multiple consecutive iterations within 15 minutes requires launching the non-production backend with `AUTH_RATE_LIMIT_MAX=50 npm --prefix apps/api run dev`.
+
+---
+
+## 17. Postman Desktop Collection Runner — Final Sign-off
+
+- **Status:** **PASSED — COMPLETED** (Postman Collection Runner acceptance criterion completed)
+- **Execution Date & Time:** 2026-12-01 13:13 IST
+- **Backend Target Status:** Verified running at `http://localhost:5001` (`PID 12058`, `AUTH_RATE_LIMIT_MAX=50`, `GET /health` returned `200 OK` with `database: up`, `redis: up`)
+- **Collection Name:** `SupportDesk REST API` ([`postman/SupportDesk-API.postman_collection.json`](../../postman/SupportDesk-API.postman_collection.json))
+- **Environment Name:** `SupportDesk - Local Environment` ([`postman/SupportDesk-Local.postman_environment.json`](../../postman/SupportDesk-Local.postman_environment.json), `baseUrl=http://localhost:5001`)
+- **Iterations:** `1`
+- **Number of Requests:** `28`
+- **Total Assertions:** `52`
+- **Passed:** `52` (`100%`)
+- **Failed:** `0`
+- **Errors:** `0`
+- **Skipped:** `0`
+- **Duration:** `1.87 seconds`
+- **Screenshot Evidence Path:** `reports/day-20/postman-desktop-runner-success.png` *(pending manual file placement in repository — user-verified screenshot exists locally outside repo path and must be saved to `reports/day-20/postman-desktop-runner-success.png` manually)*
+- **Remaining Limitations:**
+  - `reports/day-20/postman-desktop-runner-success.png` is not yet stored on disk inside the repository; once saved manually, no further Desktop Runner action is required.
+  - Consecutive Desktop Collection Runner executions within 15 minutes require launching the non-production backend with `AUTH_RATE_LIMIT_MAX=50` (production remains strictly locked at `5`).

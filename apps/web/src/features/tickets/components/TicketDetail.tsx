@@ -13,17 +13,25 @@ import {
   Sparkles,
   Check,
   X,
+  UserCheck,
+  Trash2,
+  PlusCircle,
+  ShieldCheck,
+  AlertTriangle,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../../../lib/auth";
 import { useTicket } from "../hooks/useTicket";
 import { useComments, useCreateComment } from "../hooks/useComments";
-import { useUpdateTicket } from "../hooks/useTicketMutations";
+import { useUpdateTicket, useDeleteTicket } from "../hooks/useTicketMutations";
 import { useAiCategorize, useAiSuggestReply } from "../hooks/useAi";
+import { listUsers } from "../../users/api/users.api";
 import { StatusBadge } from "./StatusBadge";
 import { PriorityBadge } from "./PriorityBadge";
 import { Badge } from "../../../components/ui/Badge";
 import { Button } from "../../../components/ui/Button";
 import { Textarea } from "../../../components/ui/Textarea";
+import { Select } from "../../../components/ui/Select";
 import { Card } from "../../../components/ui/Card";
 import { Alert } from "../../../components/ui/Alert";
 import { Avatar } from "../../../components/ui/Avatar";
@@ -31,7 +39,7 @@ import { RoleBadge } from "../../../components/ui/RoleBadge";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { LoadingState } from "../../../components/ui/LoadingState";
 import { ApiError } from "../../../lib/api-client";
-import type { Comment } from "../types";
+import type { Comment, TicketStatus, TicketPriority } from "../types";
 import type { AiCategorizeResult } from "../api/ai.api";
 
 export function formatDateTime(isoDate?: string | null): string {
@@ -59,7 +67,20 @@ export interface TicketDetailProps {
 export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicketId }) => {
   const params = useParams<{ ticketId?: string; id?: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
+
+  // Safely read authenticated user context
+  let user: any = null;
+  try {
+    const auth = useAuth();
+    user = auth.user;
+  } catch {
+    user = null;
+  }
+  const role = user?.role || "CUSTOMER";
+  const isCustomer = role === "CUSTOMER";
+  const isAgent = role === "AGENT";
+  const isAdmin = role === "ADMIN";
+  const isStaff = isAgent || isAdmin;
 
   const ticketId = propTicketId || params.ticketId || params.id;
 
@@ -67,6 +88,10 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
   const [commentText, setCommentText] = useState<string>("");
   const [isInternal, setIsInternal] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string>("");
+
+  // Admin delete state
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<boolean>(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Queries & Mutations
   const {
@@ -87,8 +112,17 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
 
   const createCommentMutation = useCreateComment(ticketId || "");
   const updateTicketMutation = useUpdateTicket(ticketId || "");
+  const deleteTicketMutation = useDeleteTicket();
 
-  // AI Feature States & Hooks
+  // Admin: Fetch list of agents for assignment
+  const { data: agentsData } = useQuery({
+    queryKey: ["users", "agents"],
+    queryFn: () => listUsers({ role: "AGENT", limit: 100 }),
+    enabled: isAdmin,
+  });
+  const agentsList = agentsData?.users || [];
+
+  // AI Feature States & Hooks (Staff only)
   const [pendingAiSuggestion, setPendingAiSuggestion] = useState<AiCategorizeResult | null>(null);
   const [aiCategorizeError, setAiCategorizeError] = useState<string | null>(null);
 
@@ -152,6 +186,50 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
 
   const handleDismissAiSuggestion = () => {
     setPendingAiSuggestion(null);
+  };
+
+  // Staff action: Claim unassigned ticket
+  const handleClaimTicket = () => {
+    if (!user?.id) return;
+    updateTicketMutation.mutate({ assigneeId: user.id });
+  };
+
+  // Staff action: Status change
+  const handleStatusChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const newStatus = e.target.value as TicketStatus;
+    if (newStatus) {
+      updateTicketMutation.mutate({ status: newStatus });
+    }
+  };
+
+  // Staff action: Priority change
+  const handlePriorityChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const newPriority = e.target.value as TicketPriority;
+    if (newPriority) {
+      updateTicketMutation.mutate({ priority: newPriority });
+    }
+  };
+
+  // Admin action: Reassign agent
+  const handleReassignAgent = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const val = e.target.value;
+    const newAssigneeId = val === "unassigned" ? null : val;
+    updateTicketMutation.mutate({ assigneeId: newAssigneeId });
+  };
+
+  // Admin action: Delete ticket
+  const handleDeleteTicket = () => {
+    if (!ticket) return;
+    setDeleteError(null);
+    deleteTicketMutation.mutate(ticket.id, {
+      onSuccess: () => {
+        navigate("/tickets");
+      },
+      onError: (err: any) => {
+        setDeleteError(err.message || "Cannot delete ticket with existing relations.");
+        setShowDeleteConfirm(false);
+      },
+    });
   };
 
   // Empty or invalid ticket ID
@@ -267,7 +345,6 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
     setValidationError("");
 
     // Customers cannot create internal notes
-    const isStaff = user?.role === "AGENT" || user?.role === "ADMIN";
     const internalPayload = isStaff ? isInternal : false;
 
     createCommentMutation.mutate(
@@ -284,68 +361,112 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
     );
   };
 
-  const isStaff = user?.role === "AGENT" || user?.role === "ADMIN";
+  const isTicketUnassigned = !ticket.assigneeId;
 
   return (
     <div className="space-y-6" data-testid="ticket-detail-container">
-      {/* Back button & Header bar */}
+      {/* =========================================================================
+          Top Bar: Role-Tailored Back Link & Header Actions
+         ========================================================================= */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <Link
-          to="/tickets"
-          className="inline-flex items-center gap-2 text-sm font-medium text-gray-600 hover:text-gray-900 transition-colors"
-          data-testid="back-to-tickets-link"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to all tickets</span>
-        </Link>
+        <div className="flex items-center gap-3">
+          <Link
+            to="/tickets"
+            className="inline-flex items-center gap-2 text-sm font-medium text-gray-600 hover:text-gray-900 transition-colors"
+            data-testid="back-to-tickets-link"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>
+              {isCustomer ? "Back to my tickets" : "Back to all tickets"}
+            </span>
+          </Link>
 
-        <div className="flex items-center gap-2">
+          <span className="text-xs text-gray-400">&bull;</span>
           <span className="text-xs text-gray-500 font-mono" data-testid="ticket-id-display">
             ID: {ticket.id}
           </span>
         </div>
+
+        {/* Role Workspace Badges and Quick Actions */}
+        <div className="flex items-center gap-2.5">
+          {isCustomer && (
+            <Link to="/tickets/new" data-testid="customer-create-another-btn">
+              <Button variant="outline" size="sm" className="gap-1.5 text-xs">
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>Create another ticket</span>
+              </Button>
+            </Link>
+          )}
+
+          {isAgent && isTicketUnassigned && (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={handleClaimTicket}
+              isLoading={updateTicketMutation.isPending}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs shadow-sm"
+              data-testid="claim-ticket-btn"
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>Claim Ticket</span>
+            </Button>
+          )}
+
+          {isAdmin && (
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-gray-900 text-white flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-brand-400" />
+              <span>Admin Management</span>
+            </span>
+          )}
+        </div>
       </div>
+
+      {deleteError && (
+        <Alert variant="error" onClose={() => setDeleteError(null)} title="Action blocked">
+          <span>{deleteError}</span>
+        </Alert>
+      )}
 
       {/* Main Layout: 2/3 Content & 1/3 Sidebar */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        {/* Left Column: Details & Comments (2 cols on lg) */}
+        {/* Left Column: Ticket Content & Comments (2 cols on lg) */}
         <div className="lg:col-span-2 space-y-6">
           {/* Ticket Header & Description Card */}
           <Card className="space-y-4">
-            <div className="space-y-2">
+            <div className="space-y-2 border-b border-gray-100 pb-4">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={ticket.status} size="sm" />
                 <PriorityBadge priority={ticket.priority} size="sm" />
                 {ticket.category && (
-                  <Badge variant="neutral" size="sm">
-                    <Tag className="w-3 h-3 mr-1 opacity-70" />
-                    {ticket.category}
+                  <Badge variant="neutral" size="sm" className="gap-1">
+                    <Tag className="w-3 h-3 text-gray-400" />
+                    <span>{ticket.category}</span>
                   </Badge>
                 )}
               </div>
-              <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight" data-testid="ticket-title">
+
+              <h1
+                className="text-xl sm:text-2xl font-bold tracking-tight text-gray-900 leading-snug"
+                data-testid="ticket-title"
+              >
                 {ticket.title}
               </h1>
             </div>
 
-            <div className="pt-3 border-t border-gray-100">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-2">
-                Description
-              </h3>
-              <div className="text-sm text-gray-800 leading-relaxed whitespace-pre-wrap break-words" data-testid="ticket-description">
-                {ticket.description}
-              </div>
+            <div className="prose prose-sm max-w-none text-gray-800 leading-relaxed whitespace-pre-wrap" data-testid="ticket-description">
+              {ticket.description}
             </div>
           </Card>
 
-          {/* Conversation & Comments History */}
+          {/* Conversation History Thread */}
           <div className="space-y-4" data-testid="ticket-comments-section">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <MessageSquare className="w-5 h-5 text-gray-500" />
-                <h2 className="text-lg font-bold text-gray-900">Conversation History</h2>
+                <MessageSquare className="w-5 h-5 text-gray-600" />
+                <h2 className="text-base font-bold text-gray-900">Conversation</h2>
                 <span
-                  className="px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700"
+                  className="ml-1 text-xs font-semibold bg-gray-100 text-gray-700 px-2 py-0.5 rounded-full"
                   data-testid="comments-count-badge"
                 >
                   {comments.length}
@@ -353,75 +474,50 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
               </div>
             </div>
 
-            {/* Comments Loading */}
-            {isLoadingComments && (
-              <LoadingState
-                message="Loading comments..."
-                size="sm"
-                asCard
-                className="py-8 text-center"
-                data-testid="comments-loading"
-              />
-            )}
-
-            {/* Comments Error */}
-            {isCommentsError && (
-              <Alert variant="error" title="Failed to load comments" data-testid="comments-error">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs sm:text-sm">{commentsError?.message || "Could not retrieve comments thread."}</p>
-                  <Button variant="outline" size="sm" onClick={() => refetchComments()} className="bg-white shrink-0">
-                    Retry
-                  </Button>
-                </div>
+            {/* Comments list */}
+            {isLoadingComments ? (
+              <LoadingState message="Loading conversation..." size="sm" asCard />
+            ) : isCommentsError ? (
+              <Alert variant="error" title="Failed to load comments">
+                <span>{commentsError?.message || "Could not retrieve comments thread."}</span>
+                <Button variant="outline" size="sm" onClick={() => refetchComments()} className="mt-2 bg-white">
+                  Retry
+                </Button>
               </Alert>
-            )}
-
-            {/* Empty Comments State */}
-            {!isLoadingComments && !isCommentsError && comments.length === 0 && (
-              <EmptyState
-                icon={<MessageSquare className="w-8 h-8 text-gray-400 opacity-60" />}
-                title="No comments yet"
-                description="Start the conversation by posting a reply below."
-                isDashed
-                className="py-10"
-                data-testid="comments-empty"
-              />
-            )}
-
-            {/* Comments Thread List */}
-            {!isLoadingComments && !isCommentsError && comments.length > 0 && (
-              <div className="space-y-3" data-testid="comments-list">
+            ) : comments.length === 0 ? (
+              <Card className="py-8 text-center text-gray-500 space-y-2" data-testid="comments-empty">
+                <p className="text-sm font-medium text-gray-700">No comments yet</p>
+                <p className="text-xs text-gray-500">Start the conversation by posting a reply below.</p>
+              </Card>
+            ) : (
+              <div className="space-y-3" data-testid="comments-thread">
                 {comments.map((comment: Comment) => {
+                  const isCommentInternal = comment.isInternal;
                   const authorRole = comment.author?.role;
-                  const isCommentInternal = Boolean(comment.isInternal);
 
                   return (
-                    <div
+                    <Card
                       key={comment.id}
-                      className={`p-4 rounded-xl border transition-all ${
+                      padding="sm"
+                      className={
                         isCommentInternal
-                          ? "bg-amber-50/70 border-amber-200"
-                          : authorRole === "AGENT" || authorRole === "ADMIN"
-                          ? "bg-white border-blue-200 shadow-sm"
-                          : "bg-white border-gray-200 shadow-sm"
-                      }`}
+                          ? "bg-amber-50/70 border-amber-200 space-y-2"
+                          : "bg-white space-y-2"
+                      }
                       data-testid={`comment-item-${comment.id}`}
                     >
-                      <div className="flex items-start justify-between gap-3 mb-2.5">
-                        <div className="flex items-center gap-2.5">
+                      <div className="flex items-center justify-between gap-2 border-b border-gray-100/80 pb-2">
+                        <div className="flex items-center gap-2">
                           <Avatar
-                            name={comment.author?.name || comment.author?.email || "Support User"}
+                            name={comment.author?.name || comment.author?.email || "Support"}
                             role={isCommentInternal ? undefined : authorRole}
                             size="sm"
-                            className={isCommentInternal ? "bg-amber-200 text-amber-900" : undefined}
                           />
-
                           <div>
-                            <div className="flex items-center gap-2 flex-wrap">
+                            <div className="flex items-center gap-2">
                               <span className="text-xs font-semibold text-gray-900">
-                                {comment.author?.name || comment.author?.email || "Support User"}
+                                {comment.author?.name || comment.author?.email || "User"}
                               </span>
-
                               {authorRole && (
                                 <RoleBadge
                                   role={authorRole}
@@ -429,75 +525,72 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
                                   data-testid={`comment-role-${authorRole.toLowerCase()}`}
                                 />
                               )}
-
                               {isCommentInternal && (
-                                <Badge
-                                  variant="warning"
-                                  size="sm"
-                                  className="gap-1 border-amber-300 bg-amber-100 text-amber-800"
+                                <span
+                                  className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300"
                                   data-testid="internal-note-badge"
                                 >
                                   <Lock className="w-2.5 h-2.5" />
                                   Internal Note
-                                </Badge>
+                                </span>
                               )}
                             </div>
+                            <span className="text-[11px] text-gray-400">
+                              {formatDateTime(comment.createdAt)}
+                            </span>
                           </div>
                         </div>
-
-                        <span className="text-[11px] text-gray-500 whitespace-nowrap">
-                          {formatDateTime(comment.createdAt)}
-                        </span>
                       </div>
 
-                      <div className="text-sm text-gray-800 whitespace-pre-wrap break-words leading-relaxed pl-9">
+                      <div className="text-xs sm:text-sm text-gray-800 leading-relaxed whitespace-pre-wrap pl-1">
                         {comment.body}
                       </div>
-                    </div>
+                    </Card>
                   );
                 })}
               </div>
             )}
 
-            {/* Add Comment Card */}
-            <Card className="p-5">
+            {/* Comment Submission Form */}
+            <Card padding="md" className="space-y-3 bg-white">
               <form onSubmit={handleCommentSubmit} className="space-y-3" data-testid="add-comment-form">
                 <div className="flex items-center justify-between">
-                  <label htmlFor="ticket-comment-input" className="block text-sm font-semibold text-gray-900">
-                    Add a response
+                  <label htmlFor="ticket-comment-input" className="block text-xs font-semibold text-gray-700">
+                    {isCustomer
+                      ? "Reply to Support Team"
+                      : isInternal
+                      ? "Add Internal Note (Staff Only)"
+                      : "Post Public Reply"}
                   </label>
+
+                  {/* AI Suggest Reply Trigger (Staff Only) */}
                   {isStaff && (
                     <div className="flex items-center gap-2">
                       {isAiStreaming ? (
-                        <div className="flex items-center gap-2" data-testid="suggest-reply-loading">
-                          <span className="inline-flex items-center gap-1.5 text-xs text-indigo-600 font-medium">
-                            <Sparkles className="w-3.5 h-3.5 animate-spin" />
-                            Streaming draft...
-                          </span>
-                          <Button
+                        <div className="flex items-center gap-2 text-xs text-indigo-700 font-medium" data-testid="ai-stream-status">
+                          <span className="inline-block w-2 h-2 rounded-full bg-indigo-600 animate-ping" />
+                          <span>Generating draft with Gemini...</span>
+                          <button
                             type="button"
-                            variant="ghost"
-                            size="sm"
                             onClick={cancelSuggestReply}
-                            className="h-7 px-2 text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
+                            className="text-gray-500 hover:text-red-600 text-xs underline ml-1"
                             data-testid="suggest-reply-cancel-btn"
                           >
-                            <X className="w-3 h-3 mr-1" />
-                            Stop
-                          </Button>
+                            Cancel
+                          </button>
                         </div>
                       ) : (
                         <Button
                           type="button"
-                          variant="outline"
+                          variant="ghost"
                           size="sm"
                           onClick={handleSuggestReply}
                           disabled={createCommentMutation.isPending}
-                          className="h-7 px-2.5 text-xs font-medium text-indigo-700 border-indigo-200 hover:bg-indigo-50 hover:border-indigo-300 gap-1.5"
+                          className="h-7 px-2 text-xs gap-1.5 text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200"
                           data-testid="suggest-reply-btn"
                         >
                           <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                          Suggest Reply
+                          <span>AI Suggest Reply</span>
                         </Button>
                       )}
                     </div>
@@ -512,7 +605,13 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
 
                 <Textarea
                   id="ticket-comment-input"
-                  placeholder="Type your response or update here..."
+                  placeholder={
+                    isCustomer
+                      ? "Describe your update or response to the support team..."
+                      : isInternal
+                      ? "Write an internal note visible only to agents and administrators..."
+                      : "Type your public customer-facing response..."
+                  }
                   rows={4}
                   value={commentText}
                   onChange={(e) => {
@@ -571,22 +670,75 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
         {/* Right Column: Ticket Metadata Sidebar (1 col on lg) */}
         <aside className="space-y-4" data-testid="ticket-sidebar">
           <Card className="space-y-5">
-            <h3 className="text-sm font-semibold text-gray-900 border-b border-gray-100 pb-3">
-              Ticket Overview
+            <h3 className="text-sm font-semibold text-gray-900 border-b border-gray-100 pb-3 flex items-center justify-between">
+              <span>Ticket Overview</span>
+              {isCustomer ? (
+                <span className="text-[11px] font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded">
+                  Customer Portal
+                </span>
+              ) : isAgent ? (
+                <span className="text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">
+                  Agent Workspace
+                </span>
+              ) : (
+                <span className="text-[11px] font-medium text-purple-600 bg-purple-50 px-2 py-0.5 rounded">
+                  Admin Console
+                </span>
+              )}
             </h3>
 
-            {/* Status & Priority */}
-            <div className="space-y-3">
+            {/* Status & Priority Controls */}
+            <div className="space-y-3.5">
+              {/* Status Section */}
               <div>
                 <span className="block text-xs font-medium text-gray-500 mb-1">Status</span>
-                <StatusBadge status={ticket.status} size="md" />
+                {isStaff ? (
+                  <div className="space-y-1.5">
+                    <Select
+                      value={ticket.status}
+                      onChange={handleStatusChange}
+                      disabled={updateTicketMutation.isPending}
+                      aria-label="Update ticket status"
+                      data-testid="agent-status-select"
+                      options={[
+                        { value: "OPEN", label: "Open" },
+                        { value: "IN_PROGRESS", label: "In Progress" },
+                        { value: "WAITING_ON_CUSTOMER", label: "Waiting on Customer" },
+                        { value: "RESOLVED", label: "Resolved" },
+                        { value: "CLOSED", label: "Closed" },
+                      ]}
+                    />
+                  </div>
+                ) : (
+                  <StatusBadge status={ticket.status} size="md" />
+                )}
               </div>
 
+              {/* Priority Section */}
               <div>
                 <span className="block text-xs font-medium text-gray-500 mb-1">Priority</span>
-                <PriorityBadge priority={ticket.priority} size="md" />
+                {isStaff ? (
+                  <div className="space-y-1.5">
+                    <Select
+                      value={ticket.priority}
+                      onChange={handlePriorityChange}
+                      disabled={updateTicketMutation.isPending}
+                      aria-label="Update ticket priority"
+                      data-testid="agent-priority-select"
+                      options={[
+                        { value: "P1", label: "P1 — Critical" },
+                        { value: "P2", label: "P2 — High" },
+                        { value: "P3", label: "P3 — Medium" },
+                        { value: "P4", label: "P4 — Low" },
+                      ]}
+                    />
+                  </div>
+                ) : (
+                  <PriorityBadge priority={ticket.priority} size="md" />
+                )}
               </div>
 
+              {/* Category */}
               <div>
                 <span className="block text-xs font-medium text-gray-500 mb-1">Category</span>
                 {ticket.category ? (
@@ -599,53 +751,44 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
               </div>
             </div>
 
-            {/* AI Categorise & Priority Section (Staff Only) */}
+            {/* AI Categorise Feature Panel (Staff Only) */}
             {isStaff && (
-              <div className="pt-3 border-t border-gray-100 space-y-3" data-testid="ai-categorize-section">
+              <div className="pt-3 border-t border-gray-100 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                    AI Triage
+                  <span className="text-xs font-semibold text-gray-700 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                    AI Auto-Categorisation
                   </span>
+
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
                     onClick={handleAiCategorize}
-                    disabled={aiCategorizeMutation.isPending || updateTicketMutation.isPending}
                     isLoading={aiCategorizeMutation.isPending}
-                    className="h-7 px-2.5 text-xs text-indigo-700 border-indigo-200 hover:bg-indigo-50 hover:border-indigo-300 gap-1.5"
+                    disabled={aiCategorizeMutation.isPending}
+                    className="h-6 px-2 text-[11px] text-indigo-700 hover:bg-indigo-50"
                     data-testid="ai-categorize-btn"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                    AI Categorise
+                    Classify
                   </Button>
                 </div>
 
-                {/* AI Error Alert */}
                 {aiCategorizeError && (
-                  <Alert variant="error" className="py-2 text-xs" onClose={() => setAiCategorizeError(null)} data-testid="ai-categorize-error">
+                  <Alert variant="error" className="py-1 text-xs" onClose={() => setAiCategorizeError(null)} data-testid="ai-categorize-error">
                     <span>{aiCategorizeError}</span>
                   </Alert>
                 )}
 
-                {/* AI Suggestion Proposal Card (Explicit Agent Approval Required) */}
                 {pendingAiSuggestion && (
                   <div
-                    className="p-3.5 rounded-lg border border-indigo-200 bg-indigo-50/70 space-y-2.5 transition-all shadow-sm"
+                    className="p-3 bg-indigo-50/70 border border-indigo-200 rounded-lg space-y-2 text-xs"
                     data-testid="ai-suggestion-card"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-800 uppercase tracking-wide">
-                        <Sparkles className="w-3 h-3 text-indigo-600" />
-                        AI Suggestion
-                      </span>
-                      <span className="text-[10px] text-gray-500 italic">Pending Approval</span>
-                    </div>
-
-                    <div className="space-y-1.5 text-xs">
+                    <div className="space-y-1">
                       <div className="flex items-center justify-between">
                         <span className="text-gray-600 font-medium">Category:</span>
-                        <Badge variant="neutral" size="sm" data-testid="ai-suggested-category">
+                        <Badge variant="brand" size="sm" data-testid="ai-suggested-category">
                           {pendingAiSuggestion.category}
                         </Badge>
                       </div>
@@ -666,7 +809,7 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
                       </div>
                     </div>
 
-                    {/* Agent Approval Actions */}
+                    {/* Staff Approval Actions */}
                     <div className="pt-2 flex items-center justify-end gap-2 border-t border-indigo-100">
                       <Button
                         type="button"
@@ -724,26 +867,67 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
                 )}
               </div>
 
+              {/* Assignee Information & Controls */}
               <div>
                 <span className="block text-xs font-medium text-gray-500 mb-1">Assigned Agent</span>
-                {ticket.assignee ? (
-                  <div className="flex items-center gap-2">
-                    <Avatar
-                      name={ticket.assignee.name || ticket.assignee.email}
-                      role="AGENT"
-                      size="sm"
+
+                {isAdmin ? (
+                  /* Admin Reassignment Selector */
+                  <div className="space-y-2">
+                    <Select
+                      value={ticket.assigneeId || "unassigned"}
+                      onChange={handleReassignAgent}
+                      disabled={updateTicketMutation.isPending}
+                      aria-label="Reassign agent"
+                      data-testid="admin-assignee-select"
+                      options={[
+                        { value: "unassigned", label: "Unassigned" },
+                        ...agentsList.map((a: any) => ({
+                          value: a.id,
+                          label: `${a.name} (${a.email})`,
+                        })),
+                      ]}
                     />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-gray-900 truncate" title={ticket.assignee.name}>
-                        {ticket.assignee.name}
-                      </p>
-                      <p className="text-[11px] text-gray-500 truncate" title={ticket.assignee.email}>
-                        {ticket.assignee.email}
-                      </p>
-                    </div>
                   </div>
                 ) : (
-                  <span className="text-xs text-gray-400 italic">Unassigned</span>
+                  /* Agent / Customer View */
+                  <div className="space-y-2">
+                    {ticket.assignee ? (
+                      <div className="flex items-center gap-2">
+                        <Avatar
+                          name={ticket.assignee.name || ticket.assignee.email}
+                          role="AGENT"
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-gray-900 truncate" title={ticket.assignee.name}>
+                            {ticket.assignee.name}
+                          </p>
+                          <p className="text-[11px] text-gray-500 truncate" title={ticket.assignee.email}>
+                            {ticket.assignee.email}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs text-amber-600 font-medium italic">
+                          Unassigned
+                        </span>
+                        {isAgent && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={handleClaimTicket}
+                            isLoading={updateTicketMutation.isPending}
+                            className="h-6 px-2 text-[11px] text-emerald-700 bg-emerald-50 hover:bg-emerald-100"
+                          >
+                            Claim
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -782,6 +966,57 @@ export const TicketDetail: React.FC<TicketDetailProps> = ({ ticketId: propTicket
                 </div>
               )}
             </div>
+
+            {/* Admin Delete Ticket Action */}
+            {isAdmin && (
+              <div className="pt-4 border-t border-gray-100 space-y-2">
+                {!showDeleteConfirm ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowDeleteConfirm(true)}
+                    className="w-full text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700 text-xs gap-1.5"
+                    data-testid="admin-delete-ticket-btn"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Ticket</span>
+                  </Button>
+                ) : (
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 space-y-2">
+                    <p className="text-xs font-semibold text-red-800 flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
+                      <span>Confirm deletion?</span>
+                    </p>
+                    <p className="text-[11px] text-red-700">
+                      Tickets with existing comments cannot be deleted per business policy.
+                    </p>
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowDeleteConfirm(false)}
+                        className="h-6 px-2 text-xs text-gray-600 hover:text-gray-900"
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={handleDeleteTicket}
+                        isLoading={deleteTicketMutation.isPending}
+                        className="h-6 px-2 text-xs bg-red-600 hover:bg-red-700 text-white"
+                        data-testid="admin-confirm-delete-btn"
+                      >
+                        Confirm Delete
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </Card>
         </aside>
       </div>

@@ -1,0 +1,44 @@
+$kind: http-request
+description: Retrieves paginated user directory as Administrator.
+url: "{{baseUrl}}/api/v1/users?page=1&limit=20&role=AGENT"
+method: GET
+queryParams:
+  page: "1"
+  limit: "20"
+  role: AGENT
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      pm.test('Status code is 200 OK', function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON with data array and pagination meta', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.data).to.be.an('array');
+          pm.expect(jsonData.error).to.be.null;
+          pm.expect(jsonData.meta.page).to.be.a('number');
+          pm.expect(jsonData.meta.limit).to.be.a('number');
+          pm.expect(jsonData.meta.total).to.be.a('number');
+          pm.expect(jsonData.meta.totalPages).to.be.a('number');
+      });
+      pm.test('User records have valid structure and omit passwordHash', function () {
+          const jsonData = pm.response.json();
+          jsonData.data.forEach(function (user) {
+              pm.expect(user).to.not.have.property('passwordHash');
+              pm.expect(user.id).to.match(UUID_REGEX);
+              pm.expect(user.email).to.be.a('string');
+              pm.expect(user.role).to.be.a('string');
+              pm.expect(user.isActive).to.be.a('boolean');
+          });
+      });
+    language: text/javascript
+order: 1000
