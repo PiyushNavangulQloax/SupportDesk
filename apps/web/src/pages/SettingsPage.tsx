@@ -51,7 +51,7 @@ export const SettingsPage: React.FC = () => {
           <div className="space-y-3 text-xs">
             <div className="flex justify-between items-center py-1">
               <span className="text-gray-500 font-medium">Primary Store</span>
-              <span className="font-mono font-semibold text-gray-900">PostgreSQL 17 (Prisma 7)</span>
+              <span className="font-mono font-semibold text-gray-900">PostgreSQL 16 (Prisma 7)</span>
             </div>
             <div className="flex justify-between items-center py-1 border-t border-gray-50">
               <span className="text-gray-500 font-medium">Distributed Cache</span>
