@@ -1,0 +1,274 @@
+newman
+
+SupportDesk API Testing – Day 20 Automated Suite
+
+❏ 1. Authentication
+↳ Register Customer Account
+  ┌
+  │ '[QA Setup] Dynamic test customer generated: qa.custom
+  │ er.1796105230093@example.com'
+  └
+  POST http://localhost:3000/api/v1/auth/register [201 Created, 1.52kB, 412ms]
+  ✓  Status code is 201 Created
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with standard { data, error, meta } envelope
+  ✓  Registered user has CUSTOMER role, valid UUID, and returns non-empty accessToken
+
+↳ Login User (Customer)
+  POST http://localhost:3000/api/v1/auth/login [200 OK, 1.61kB, 268ms]
+  ✓  Login returns 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON conforming to { data, error, meta } envelope
+  ✓  Authentication token exists and is a non-empty string
+  ✓  User profile has required properties and omits passwordHash
+
+↳ Login Admin
+  POST http://localhost:3000/api/v1/auth/login [200 OK, 1.56kB, 261ms]
+  ✓  Admin login returns 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON and returns ADMIN JWT accessToken
+
+↳ Login Agent
+  POST http://localhost:3000/api/v1/auth/login [200 OK, 1.56kB, 263ms]
+  ✓  Agent login returns 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON and returns AGENT JWT accessToken
+
+↳ [Negative] Register - Missing Required Name (400)
+  POST http://localhost:3000/api/v1/auth/register [400 Bad Request, 1.13kB, 2ms]
+  ✓  Status code is 400 Bad Request for missing name
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with VALIDATION_ERROR details
+
+↳ [Negative] Login - Invalid Credentials (401)
+  POST http://localhost:3000/api/v1/auth/login [401 Unauthorized, 1.14kB, 261ms]
+  ✓  Invalid credentials return 401 Unauthorized
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Error envelope returns generic UNAUTHORIZED without leaking token
+
+↳ [Negative] Protected Endpoint - Unauthenticated Request (401)
+  GET http://localhost:3000/api/v1/tickets [401 Unauthorized, 1.05kB, 1ms]
+  ✓  Unauthenticated request rejected with 401 Unauthorized
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with UNAUTHORIZED error envelope
+
+❏ 2. Users
+↳ List Users (Admin Only)
+  GET http://localhost:3000/api/v1/users?page=1&limit=20&role=AGENT [200 OK, 3.87kB, 22ms]
+  ✓  Status code is 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with data array and pagination meta
+  ✓  User records have valid structure and omit passwordHash
+
+↳ Create User (Admin Only)
+  POST http://localhost:3000/api/v1/users [201 Created, 1.22kB, 268ms]
+  ✓  Status code is 201 Created
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with created AGENT user and redacted password
+
+↳ Get User by ID (Admin Only)
+  GET http://localhost:3000/api/v1/users/55cf69b3-3b3a-4962-a9fa-3a4ff5ba2528 [200 OK, 1.21kB, 4ms]
+  ✓  Status code is 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON and returns user matching {{userId}}
+
+↳ Update User Profile (Admin Only)
+  PATCH http://localhost:3000/api/v1/users/55cf69b3-3b3a-4962-a9fa-3a4ff5ba2528 [200 OK, 1.22kB, 6ms]
+  ✓  Status code is 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON and updated user attributes match request
+
+↳ Update User Status (Admin Only)
+  PATCH http://localhost:3000/api/v1/users/55cf69b3-3b3a-4962-a9fa-3a4ff5ba2528/status [200 OK, 1.22kB, 14ms]
+  ✓  Status code is 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON and user isActive status updated to false
+
+↳ [Negative] List Users - Customer Forbidden (403)
+  GET http://localhost:3000/api/v1/users [403 Forbidden, 1.16kB, 2ms]
+  ✓  Non-admin Customer rejected with 403 Forbidden
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with FORBIDDEN error envelope
+
+↳ [Negative] Get User - Invalid UUID Format (400)
+  GET http://localhost:3000/api/v1/users/invalid-user-id [400 Bad Request, 1.13kB, 2ms]
+  ✓  Malformed UUID returns 400 Bad Request
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with VALIDATION_ERROR
+
+↳ [Negative] Create User - Missing Required Fields (400)
+  POST http://localhost:3000/api/v1/users [400 Bad Request, 1.22kB, 1ms]
+  ✓  Missing email/password returns 400 Bad Request
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with VALIDATION_ERROR
+
+❏ 3. Tickets
+↳ Create Support Ticket
+  POST http://localhost:3000/api/v1/tickets [201 Created, 1.54kB, 10ms]
+  ✓  Status code is 201 Created
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON and ticket ID is returned
+  ✓  Ticket properties, status, priority, and creator match API contract
+
+↳ Get Ticket by ID
+  GET http://localhost:3000/api/v1/tickets/867e7ce5-5f74-4774-b9ab-451e15d5822d [200 OK, 1.54kB, 6ms]
+  ✓  Status code is 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON and matches chained ticketId
+
+↳ Update Ticket
+  PATCH http://localhost:3000/api/v1/tickets/867e7ce5-5f74-4774-b9ab-451e15d5822d [200 OK, 1.54kB, 7ms]
+  ✓  Status code is 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON and ticket priority updated to P1
+
+↳ Verify Updated Ticket Persistence
+  GET http://localhost:3000/api/v1/tickets/867e7ce5-5f74-4774-b9ab-451e15d5822d [200 OK, 1.54kB, 3ms]
+  ✓  Status code is 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Updated ticket fields (priority=P1) persisted in database
+
+↳ List Tickets
+  GET http://localhost:3000/api/v1/tickets?page=1&limit=20&sortBy=createdAt&sortOrder=desc [200 OK, 1.6kB, 7ms]
+  ✓  Status code is 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with paginated tickets list and tenant isolation
+
+↳ Get Ticket Dashboard Stats
+  GET http://localhost:3000/api/v1/tickets/stats [200 OK, 1.63kB, 14ms]
+  ✓  Status code is 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON and returns CUSTOMER metric counts
+
+↳ [Negative] Create Ticket - Invalid Payload (400)
+  POST http://localhost:3000/api/v1/tickets [400 Bad Request, 1.3kB, 3ms]
+  ✓  Invalid ticket payload rejected with 400 Bad Request
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with VALIDATION_ERROR details
+
+↳ [Negative] Update Ticket - Customer Status Change Forbidden (403)
+  PATCH http://localhost:3000/api/v1/tickets/867e7ce5-5f74-4774-b9ab-451e15d5822d [403 Forbidden, 1.06kB, 5ms]
+  ✓  Customer attempting to close ticket rejected with 403 Forbidden
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with FORBIDDEN error envelope
+
+↳ [Negative] Get Ticket - Invalid UUID Format (400)
+  GET http://localhost:3000/api/v1/tickets/not-a-valid-uuid [400 Bad Request, 1.12kB, 1ms]
+  ✓  Invalid ticket UUID rejected with 400 Bad Request
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with VALIDATION_ERROR
+
+↳ Delete Ticket (Admin Cleanup on Disposable Ticket)
+  POST http://localhost:3000/api/v1/tickets [201 Created, 1.54kB, 6ms]
+  DELETE http://localhost:3000/api/v1/tickets/5d735688-fb40-48ad-b269-c0116ef86d9c [200 OK, 1.03kB, 6ms]
+  ✓  Disposable ticket successfully deleted (HTTP 200 OK)
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON confirming deletion
+
+❏ 4. Comments
+↳ Create Comment on Ticket
+  POST http://localhost:3000/api/v1/tickets/867e7ce5-5f74-4774-b9ab-451e15d5822d/comments [201 Created, 1.41kB, 7ms]
+  ✓  Status code is 201 Created
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON and comment matches ticketId, authorId, and schema
+
+↳ List Comments for Ticket
+  GET http://localhost:3000/api/v1/tickets/867e7ce5-5f74-4774-b9ab-451e15d5822d/comments [200 OK, 1.4kB, 5ms]
+  ✓  Status code is 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON containing created {{commentId}} and valid schema
+  ✓  Internal staff notes are never exposed to Customer
+
+↳ [Negative] Create Comment - Customer Internal Note Forbidden (403)
+  POST http://localhost:3000/api/v1/tickets/867e7ce5-5f74-4774-b9ab-451e15d5822d/comments [403 Forbidden, 1.07kB, 2ms]
+  ✓  Customer posting internal note rejected with 403 Forbidden
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with FORBIDDEN error envelope
+
+↳ [Negative] Create Comment - Empty Body (400)
+  POST http://localhost:3000/api/v1/tickets/867e7ce5-5f74-4774-b9ab-451e15d5822d/comments [400 Bad Request, 1.11kB, 1ms]
+  ✓  Empty/whitespace comment body rejected with 400 Bad Request
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with VALIDATION_ERROR
+
+↳ [Negative] List Comments - Invalid Ticket UUID (400)
+  GET http://localhost:3000/api/v1/tickets/bad-ticket-uuid/comments [400 Bad Request, 1.13kB, 1ms]
+  ✓  Malformed ticketId rejected with 400 Bad Request
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON with VALIDATION_ERROR
+
+❏ 5. AI Assistant
+↳ Suggest Reply Stream (SSE - Staff Only)
+  POST http://localhost:3000/api/v1/tickets/867e7ce5-5f74-4774-b9ab-451e15d5822d/ai/suggest-reply [200 OK, 2kB, 866ms]
+  ✓  Status code is 200 OK
+  ✓  Content-Type is text/event-stream for SSE delivery
+  ✓  SSE stream delivers data chunks and terminates with [DONE]
+  ✓  SSE response completes within acceptable AI timeout (< 10000ms)
+
+↳ Auto-Categorize & Priority (Staff Only)
+  POST http://localhost:3000/api/v1/tickets/867e7ce5-5f74-4774-b9ab-451e15d5822d/ai/categorize [200 OK, 1.43kB, 838ms]
+  ✓  Status code is 200 OK
+  ✓  Returns structured category, priority, and reasoning proposal
+  ✓  Metadata contains model, promptVersion, and telemetry usage
+  ✓  Response is valid JSON and within AI timeout (< 10000ms)
+
+❏ 6. Audit Logs
+↳ List Audit Logs (Admin Only)
+  GET http://localhost:3000/api/v1/audit-logs?page=1&limit=20 [200 OK, 10.26kB, 8ms]
+  ✓  Status code is 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response is valid JSON
+  ✓  Returns array of audit records with actor details and pagination
+  ✓  Audit entries contain expected action and targetType attributes
+
+❏ 7. Health & Documentation
+↳ Overall Service Health Check
+  GET http://localhost:3000/health [200 OK, 1.14kB, 8ms]
+  ✓  Status code is 200 OK (Service Healthy)
+  ✓  Response is valid JSON and within 2000ms
+  ✓  Dependencies status is ok with PostgreSQL and Redis up
+
+↳ Liveness Probe
+  GET http://localhost:3000/health/live [200 OK, 1.05kB, 1ms]
+  ✓  Status code is 200 OK
+  ✓  Process is alive and reports uptime
+  ✓  Response time is acceptable (< 2000ms)
+
+↳ Readiness Probe
+  GET http://localhost:3000/health/ready [200 OK, 1.06kB, 2ms]
+  ✓  Readiness probe indicates ready (HTTP 200 OK)
+  ✓  Response is valid JSON and within 2000ms
+  ✓  Service is ready with database and redis up
+
+↳ OpenAPI 3.0.3 Specification (JSON)
+  GET http://localhost:3000/docs/openapi.json [200 OK, 19.46kB, 1ms]
+  ✓  Status code is 200 OK
+  ✓  Content-Type is application/json
+  ✓  Valid OpenAPI 3.0.3 specification object
+  ✓  Response time is acceptable (< 2000ms)
+
+↳ Swagger UI Documentation Portal
+  GET http://localhost:3000/docs/ [200 OK, 4.06kB, 1ms]
+  ✓  Status code is 200 OK or 301/302 Redirect
+  ✓  HTML content contains Swagger UI bundle
+  ✓  Response time is acceptable (< 2000ms)
+
+┌─────────────────────────┬───────────────────┬───────────────────┐
+│                         │          executed │            failed │
+├─────────────────────────┼───────────────────┼───────────────────┤
+│              iterations │                 1 │                 0 │
+├─────────────────────────┼───────────────────┼───────────────────┤
+│                requests │                39 │                 0 │
+├─────────────────────────┼───────────────────┼───────────────────┤
+│            test-scripts │                38 │                 0 │
+├─────────────────────────┼───────────────────┼───────────────────┤
+│      prerequest-scripts │                 4 │                 0 │
+├─────────────────────────┼───────────────────┼───────────────────┤
+│              assertions │               125 │                 0 │
+├─────────────────────────┴───────────────────┴───────────────────┤
+│ total run duration: 4s                                          │
+├─────────────────────────────────────────────────────────────────┤
+│ total data received: 46.37kB (approx)                           │
+├─────────────────────────────────────────────────────────────────┤
+│ average response time: 92ms [min: 1ms, max: 866ms, s.d.: 205ms] │
+└─────────────────────────────────────────────────────────────────┘

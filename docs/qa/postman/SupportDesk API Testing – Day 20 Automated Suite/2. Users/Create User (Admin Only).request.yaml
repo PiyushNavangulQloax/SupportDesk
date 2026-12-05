@@ -1,0 +1,50 @@
+$kind: http-request
+description: Creates an AGENT user as Administrator and stores userId for chained retrieval/update.
+url: "{{baseUrl}}/api/v1/users"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Alex Tier 2 Agent",
+      "email": "{{newAgentEmail}}",
+      "password": "{{newAgentPassword}}",
+      "role": "AGENT"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+scripts:
+  - type: beforeRequest
+    code: |-
+      const ts = Date.now();
+      pm.variables.set('newAgentEmail', 'alex.agent.' + ts + '@supportdesk.internal');
+      pm.variables.set('newAgentPassword', 'QaStaff!' + ts + 'Aa1');
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      pm.test('Status code is 201 Created', function () {
+          pm.response.to.have.status(201);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON with created AGENT user and redacted password', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.error).to.be.null;
+          pm.expect(jsonData.data.id).to.match(UUID_REGEX);
+          pm.expect(jsonData.data.role).to.eql('AGENT');
+          pm.expect(jsonData.data.isActive).to.eql(true);
+          pm.expect(jsonData.data).to.not.have.property('passwordHash');
+      });
+      const resJson = pm.response.json();
+      if (resJson && resJson.data && resJson.data.id) {
+          pm.environment.set('userId', resJson.data.id);
+      }
+    language: text/javascript
+order: 2000

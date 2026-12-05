@@ -137,3 +137,52 @@ export async function createComment(
     }
   );
 }
+
+/**
+ * Retrieves role-tailored dashboard metrics and activity.
+ */
+export async function getTicketStats(): Promise<any> {
+  return apiRequest<any>("/tickets/stats");
+}
+
+/**
+ * Deletes a ticket (Admin only).
+ */
+export async function deleteTicket(
+  id: string
+): Promise<{ id: string; deleted: boolean }> {
+  return apiRequest<{ id: string; deleted: boolean }>(
+    `/tickets/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
+/**
+ * Lists audit logs for the Admin Activity view.
+ */
+export async function listAuditLogs(query?: { page?: number; limit?: number; action?: string }): Promise<{
+  logs: any[];
+  pagination: PaginationMeta;
+}> {
+  const params = new URLSearchParams();
+  if (query?.page) params.set("page", String(query.page));
+  if (query?.limit) params.set("limit", String(query.limit));
+  if (query?.action) params.set("action", query.action);
+  const qs = params.toString() ? `?${params.toString()}` : "";
+
+  const response = await apiRequestWithMeta<any[]>(`/audit-logs${qs}`);
+  const paginationRaw = response.meta?.pagination as Partial<PaginationMeta> | undefined;
+
+  return {
+    logs: response.data || [],
+    pagination: {
+      page: paginationRaw?.page ?? 1,
+      limit: paginationRaw?.limit ?? 20,
+      total: paginationRaw?.total ?? (response.data?.length || 0),
+      totalPages: paginationRaw?.totalPages ?? 1,
+    },
+  };
+}
+

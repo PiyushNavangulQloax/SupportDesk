@@ -10,6 +10,7 @@ export const ticketKeys = {
     [...ticketKeys.lists(), params ?? {}] as const,
   details: () => [...ticketKeys.all, "detail"] as const,
   detail: (id: string) => [...ticketKeys.details(), id] as const,
+  stats: () => [...ticketKeys.all, "stats"] as const,
 };
 
 export const commentKeys = {

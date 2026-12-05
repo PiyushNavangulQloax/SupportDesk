@@ -1,0 +1,40 @@
+$kind: http-request
+description: Updates profile name/role for chained {{userId}}.
+url: "{{baseUrl}}/api/v1/users/:id"
+method: PATCH
+headers:
+  Content-Type: application/json
+pathVariables:
+  - key: id
+    value: "{{userId}}"
+    description: User UUID
+body:
+  type: json
+  content: |-
+    {
+      "name": "Alex Senior Agent (Updated)",
+      "role": "AGENT"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status code is 200 OK', function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON and updated user attributes match request', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.error).to.be.null;
+          pm.expect(jsonData.data.id).to.eql(pm.environment.get('userId'));
+          pm.expect(jsonData.data.name).to.eql('Alex Senior Agent (Updated)');
+          pm.expect(jsonData.data.role).to.eql('AGENT');
+      });
+    language: text/javascript
+order: 4000

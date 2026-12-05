@@ -1,0 +1,36 @@
+$kind: http-request
+description: Retrieves user details by chained {{userId}}.
+url: "{{baseUrl}}/api/v1/users/:id"
+method: GET
+pathVariables:
+  - key: id
+    value: "{{userId}}"
+    description: User UUID
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      pm.test('Status code is 200 OK', function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON and returns user matching {{userId}}', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.error).to.be.null;
+          pm.expect(jsonData.data.id).to.match(UUID_REGEX);
+          pm.expect(jsonData.data.id).to.eql(pm.environment.get('userId'));
+          pm.expect(jsonData.data.name).to.be.a('string');
+          pm.expect(jsonData.data.email).to.be.a('string');
+          pm.expect(jsonData.data.role).to.be.a('string');
+          pm.expect(jsonData.data.isActive).to.be.a('boolean');
+          pm.expect(jsonData.data).to.not.have.property('passwordHash');
+      });
+    language: text/javascript
+order: 3000

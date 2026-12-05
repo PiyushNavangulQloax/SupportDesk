@@ -74,10 +74,15 @@ export class AuthService {
       throw new UnauthorizedError("Invalid email or password");
     }
 
-    // 3. Omit passwordHash from response
+    // 3. Verify account active status
+    if (userRecord.isActive === false) {
+      throw new UnauthorizedError("Account has been deactivated. Please contact an administrator.");
+    }
+
+    // 4. Omit passwordHash from response
     const { passwordHash: _hash, ...safeUser } = userRecord;
 
-    // 4. Generate JWT access token
+    // 5. Generate JWT access token
     const accessToken = generateToken({
       userId: safeUser.id,
       role: safeUser.role,

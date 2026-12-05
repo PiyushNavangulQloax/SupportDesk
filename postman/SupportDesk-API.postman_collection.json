@@ -16,8 +16,12 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/health",
-              "host": ["{{baseUrl}}"],
-              "path": ["health"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
             }
           },
           "response": [],
@@ -25,17 +29,21 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "pm.test(\"Health status is ok\", function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.status).to.eql(\"ok\");",
-                  "    pm.expect(json.timestamp).to.be.a(\"string\");",
+                  "pm.test('Health status is ok', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json, 'Response should be valid JSON').to.be.an('object');",
+                  "    pm.expect(json.error).to.be.null;",
+                  "    pm.expect(json.data, 'Response data envelope missing').to.be.an('object');",
+                  "    pm.expect(json.data.status).to.eql('ok');",
+                  "    pm.expect(json.data.timestamp).to.be.a('string');",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -47,8 +55,12 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/docs",
-              "host": ["{{baseUrl}}"],
-              "path": ["docs"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "docs"
+              ]
             }
           },
           "response": [],
@@ -56,15 +68,15 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "pm.test(\"Swagger UI HTML rendered\", function () {",
-                  "    pm.expect(pm.response.text()).to.include(\"swagger-ui\");",
+                  "pm.test('Swagger UI HTML rendered', function () {",
+                  "    pm.expect(pm.response.text()).to.include('swagger-ui');",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -76,8 +88,13 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/docs/openapi.json",
-              "host": ["{{baseUrl}}"],
-              "path": ["docs", "openapi.json"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "docs",
+                "openapi.json"
+              ]
             }
           },
           "response": [],
@@ -85,17 +102,19 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "pm.test(\"Valid OpenAPI 3.0.3 schema\", function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.openapi).to.eql(\"3.0.3\");",
-                  "    pm.expect(json.info.title).to.include(\"SupportDesk\");",
+                  "pm.test('Valid OpenAPI 3.0.3 schema', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json).to.be.an('object');",
+                  "    pm.expect(json.openapi).to.eql('3.0.3');",
+                  "    pm.expect(json.info && json.info.title).to.include('SupportDesk');",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -121,28 +140,65 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/register",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "auth", "register"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
             }
           },
           "response": [],
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Clear stale dynamic IDs and verify/purge expired tokens before starting auth flow",
+                  "pm.environment.unset('ticketId');",
+                  "pm.environment.unset('customerBTicketId');",
+                  "['customerToken', 'customerBToken', 'agentToken', 'adminToken'].forEach(function (key) {",
+                  "    const tok = pm.environment.get(key);",
+                  "    if (tok && typeof tok === 'string') {",
+                  "        try {",
+                  "            const parts = tok.split('.');",
+                  "            if (parts.length !== 3) { pm.environment.unset(key); return; }",
+                  "            const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));",
+                  "            if (!payload.exp || payload.exp * 1000 <= Date.now() + 30000) {",
+                  "                pm.environment.unset(key);",
+                  "            }",
+                  "        } catch (e) {",
+                  "            pm.environment.unset(key);",
+                  "        }",
+                  "    }",
+                  "});"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 201 or 409 (if exists)\", function () {",
+                  "pm.test('Status code is 201 or 409 (if exists)', function () {",
                   "    pm.expect([201, 409]).to.include(pm.response.code);",
                   "});",
                   "if (pm.response.code === 201) {",
-                  "    var json = pm.response.json();",
-                  "    pm.test(\"Password hash strictly omitted\", function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.test('Password hash strictly omitted', function () {",
+                  "        pm.expect(json && json.data && json.data.user).to.be.an('object');",
                   "        pm.expect(json.data.user.passwordHash).to.be.undefined;",
                   "    });",
-                  "    pm.environment.set(\"customerToken\", json.data.accessToken);",
+                  "    if (json && json.data && typeof json.data.accessToken === 'string' && json.data.accessToken.length > 0) {",
+                  "        pm.environment.set('customerToken', json.data.accessToken);",
+                  "    }",
                   "}"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -163,28 +219,50 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/login",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "auth", "login"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
             }
           },
           "response": [],
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('customerToken');"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Returns valid token and safe user\", function () {",
-                  "    pm.expect(json.data.accessToken).to.be.a(\"string\");",
-                  "    pm.expect(json.data.user.role).to.eql(\"CUSTOMER\");",
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Returns valid token and safe user', function () {",
+                  "    pm.expect(pm.response.code, 'Expected 200 OK before reading payload').to.eql(200);",
+                  "    pm.expect(json && json.data).to.be.an('object');",
+                  "    pm.expect(json.data.accessToken).to.be.a('string').and.not.be.empty;",
+                  "    pm.expect(json.data.user).to.be.an('object');",
+                  "    pm.expect(json.data.user.role).to.eql('CUSTOMER');",
                   "    pm.expect(json.data.user.passwordHash).to.be.undefined;",
                   "});",
-                  "pm.environment.set(\"customerToken\", json.data.accessToken);"
-                ],
-                "type": "text/javascript"
+                  "if (pm.response.code === 200 && json && json.data && typeof json.data.accessToken === 'string' && json.data.accessToken.length > 0) {",
+                  "    pm.environment.set('customerToken', json.data.accessToken);",
+                  "}"
+                ]
               }
             }
           ]
@@ -205,8 +283,15 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/register",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "auth", "register"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
             }
           },
           "response": [],
@@ -214,16 +299,19 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 201 or 409 (if exists)\", function () {",
+                  "pm.test('Status code is 201 or 409 (if exists)', function () {",
                   "    pm.expect([201, 409]).to.include(pm.response.code);",
                   "});",
                   "if (pm.response.code === 201) {",
-                  "    var json = pm.response.json();",
-                  "    pm.environment.set(\"customerBToken\", json.data.accessToken);",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    if (json && json.data && typeof json.data.accessToken === 'string' && json.data.accessToken.length > 0) {",
+                  "        pm.environment.set('customerBToken', json.data.accessToken);",
+                  "    }",
                   "}"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -244,23 +332,49 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/login",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "auth", "login"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
             }
           },
           "response": [],
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('customerBToken');"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.environment.set(\"customerBToken\", json.data.accessToken);"
-                ],
-                "type": "text/javascript"
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Returns valid Customer B token and user', function () {",
+                  "    pm.expect(pm.response.code, 'Expected 200 OK before reading payload').to.eql(200);",
+                  "    pm.expect(json && json.data).to.be.an('object');",
+                  "    pm.expect(json.data.accessToken).to.be.a('string').and.not.be.empty;",
+                  "    pm.expect(json.data.user).to.be.an('object');",
+                  "    pm.expect(json.data.user.role).to.eql('CUSTOMER');",
+                  "});",
+                  "if (pm.response.code === 200 && json && json.data && typeof json.data.accessToken === 'string' && json.data.accessToken.length > 0) {",
+                  "    pm.environment.set('customerBToken', json.data.accessToken);",
+                  "}"
+                ]
               }
             }
           ]
@@ -281,26 +395,49 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/login",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "auth", "login"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
             }
           },
           "response": [],
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('agentToken');"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Role is AGENT\", function () {",
-                  "    pm.expect(json.data.user.role).to.eql(\"AGENT\");",
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Role is AGENT', function () {",
+                  "    pm.expect(pm.response.code, 'Expected 200 OK before reading payload').to.eql(200);",
+                  "    pm.expect(json && json.data).to.be.an('object');",
+                  "    pm.expect(json.data.user, 'Response user object missing').to.be.an('object');",
+                  "    pm.expect(json.data.user.role).to.eql('AGENT');",
+                  "    pm.expect(json.data.accessToken).to.be.a('string').and.not.be.empty;",
                   "});",
-                  "pm.environment.set(\"agentToken\", json.data.accessToken);"
-                ],
-                "type": "text/javascript"
+                  "if (pm.response.code === 200 && json && json.data && typeof json.data.accessToken === 'string' && json.data.accessToken.length > 0) {",
+                  "    pm.environment.set('agentToken', json.data.accessToken);",
+                  "}"
+                ]
               }
             }
           ]
@@ -321,26 +458,49 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/login",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "auth", "login"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
             }
           },
           "response": [],
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('adminToken');"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Role is ADMIN\", function () {",
-                  "    pm.expect(json.data.user.role).to.eql(\"ADMIN\");",
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Role is ADMIN', function () {",
+                  "    pm.expect(pm.response.code, 'Expected 200 OK before reading payload').to.eql(200);",
+                  "    pm.expect(json && json.data).to.be.an('object');",
+                  "    pm.expect(json.data.user, 'Response user object missing').to.be.an('object');",
+                  "    pm.expect(json.data.user.role).to.eql('ADMIN');",
+                  "    pm.expect(json.data.accessToken).to.be.a('string').and.not.be.empty;",
                   "});",
-                  "pm.environment.set(\"adminToken\", json.data.accessToken);"
-                ],
-                "type": "text/javascript"
+                  "if (pm.response.code === 200 && json && json.data && typeof json.data.accessToken === 'string' && json.data.accessToken.length > 0) {",
+                  "    pm.environment.set('adminToken', json.data.accessToken);",
+                  "}"
+                ]
               }
             }
           ]
@@ -352,8 +512,14 @@
             "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ]
             }
           },
           "response": [],
@@ -361,17 +527,20 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 401\", function () {",
+                  "pm.test('Status code is 401', function () {",
                   "    pm.response.to.have.status(401);",
                   "});",
-                  "pm.test(\"Standard error envelope returned\", function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.success).to.be.false;",
-                  "    pm.expect(json.error.code).to.eql(\"UNAUTHORIZED\");",
+                  "pm.test('Standard error envelope returned', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json).to.be.an('object');",
+                  "    pm.expect(json.data).to.be.null;",
+                  "    pm.expect(json.error).to.be.an('object');",
+                  "    pm.expect(json.error.code).to.eql('UNAUTHORIZED');",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -401,28 +570,48 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ]
             }
           },
           "response": [],
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('ticketId');"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 201\", function () {",
+                  "pm.test('Status code is 201', function () {",
                   "    pm.response.to.have.status(201);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Ticket created successfully\", function () {",
-                  "    pm.expect(json.data.id).to.be.a(\"string\");",
-                  "    pm.expect(json.data.status).to.eql(\"OPEN\");",
-                  "    pm.expect(json.data.priority).to.eql(\"P2\");",
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) {}",
+                  "pm.test('Ticket created successfully', function () {",
+                  "    pm.expect(pm.response.code).to.eql(201);",
+                  "    pm.expect(json && json.data).to.be.an('object');",
+                  "    pm.expect(json.data.id).to.be.a('string').and.not.be.empty;",
+                  "    pm.expect(json.data.status).to.eql('OPEN');",
+                  "    pm.expect(json.data.priority).to.eql('P2');",
                   "});",
-                  "pm.environment.set(\"ticketId\", json.data.id);"
-                ],
-                "type": "text/javascript"
+                  "if (pm.response.code === 201 && json && json.data && json.data.id) {",
+                  "    pm.environment.set('ticketId', json.data.id);",
+                  "}"
+                ]
               }
             }
           ]
@@ -447,23 +636,41 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ]
             }
           },
           "response": [],
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.unset('customerBTicketId');"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 201\", function () {",
+                  "pm.test('Status code is 201', function () {",
                   "    pm.response.to.have.status(201);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.environment.set(\"customerBTicketId\", json.data.id);"
-                ],
-                "type": "text/javascript"
+                  "let json = null;",
+                  "try { json = pm.response.json(); } catch (e) {}",
+                  "if (pm.response.code === 201 && json && json.data && json.data.id) {",
+                  "    pm.environment.set('customerBTicketId', json.data.id);",
+                  "}"
+                ]
               }
             }
           ]
@@ -480,8 +687,14 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ]
             }
           },
           "response": [],
@@ -489,18 +702,20 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "var json = pm.response.json();",
-                  "var bobTicketId = pm.environment.get(\"customerBTicketId\");",
-                  "pm.test(\"Customer Jane NEVER sees Customer Bob ticket\", function () {",
-                  "    var ticketIds = json.data.map(function(t) { return t.id; });",
+                  "pm.test('Customer Jane NEVER sees Customer Bob ticket', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.data).to.be.an('array');",
+                  "    const bobTicketId = pm.environment.get('customerBTicketId');",
+                  "    const ticketIds = json.data.map(function (t) { return t.id; });",
                   "    pm.expect(ticketIds).to.not.include(bobTicketId);",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -517,8 +732,15 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets/{{ticketId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets", "{{ticketId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{ticketId}}"
+              ]
             }
           },
           "response": [],
@@ -526,16 +748,18 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Returns correct ticket\", function () {",
-                  "    pm.expect(json.data.id).to.eql(pm.environment.get(\"ticketId\"));",
+                  "pm.test('Returns correct ticket', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.data).to.be.an('object');",
+                  "    pm.expect(json.data.id).to.eql(pm.environment.get('ticketId'));",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -560,8 +784,15 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets/{{ticketId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets", "{{ticketId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{ticketId}}"
+              ]
             }
           },
           "response": [],
@@ -569,16 +800,18 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Ticket updated\", function () {",
-                  "    pm.expect(json.data.title).to.include(\"Updated Details\");",
+                  "pm.test('Ticket updated', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.data).to.be.an('object');",
+                  "    pm.expect(json.data.title).to.include('Updated Details');",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -603,8 +836,14 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ]
             }
           },
           "response": [],
@@ -612,16 +851,18 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 403 Forbidden\", function () {",
+                  "pm.test('Status code is 403 Forbidden', function () {",
                   "    pm.response.to.have.status(403);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Error code is FORBIDDEN\", function () {",
-                  "    pm.expect(json.error.code).to.eql(\"FORBIDDEN\");",
+                  "pm.test('Error code is FORBIDDEN', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.error).to.be.an('object');",
+                  "    pm.expect(json.error.code).to.eql('FORBIDDEN');",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -638,8 +879,15 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets/{{customerBTicketId}}",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets", "{{customerBTicketId}}"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{customerBTicketId}}"
+              ]
             }
           },
           "response": [],
@@ -647,16 +895,18 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 404 NOT_FOUND (Anti-Enumeration)\", function () {",
+                  "pm.test('Status code is 404 NOT_FOUND (Anti-Enumeration)', function () {",
                   "    pm.response.to.have.status(404);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Error code is NOT_FOUND\", function () {",
-                  "    pm.expect(json.error.code).to.eql(\"NOT_FOUND\");",
+                  "pm.test('Error code is NOT_FOUND', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.error).to.be.an('object');",
+                  "    pm.expect(json.error.code).to.eql('NOT_FOUND');",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -678,8 +928,14 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets?page=1&limit=5",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ],
               "query": [
                 {
                   "key": "page",
@@ -697,18 +953,20 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Pagination metadata correct\", function () {",
+                  "pm.test('Pagination metadata correct', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.meta && json.meta.pagination).to.be.an('object');",
                   "    pm.expect(json.meta.pagination.page).to.eql(1);",
                   "    pm.expect(json.meta.pagination.limit).to.eql(5);",
                   "    pm.expect(json.meta.pagination.total).to.be.at.least(1);",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -725,8 +983,14 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets?status=OPEN&priority=P2",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ],
               "query": [
                 {
                   "key": "status",
@@ -744,17 +1008,21 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "var json = pm.response.json();",
-                  "json.data.forEach(function(t) {",
-                  "    pm.expect(t.status).to.eql(\"OPEN\");",
-                  "    pm.expect(t.priority).to.eql(\"P2\");",
+                  "pm.test('Filtered tickets match status OPEN and priority P2', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.data).to.be.an('array');",
+                  "    json.data.forEach(function (t) {",
+                  "        pm.expect(t.status).to.eql('OPEN');",
+                  "        pm.expect(t.priority).to.eql('P2');",
+                  "    });",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -771,8 +1039,14 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets?search=Disconnecting",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ],
               "query": [
                 {
                   "key": "search",
@@ -786,16 +1060,18 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Search results contain keyword\", function () {",
+                  "pm.test('Search results contain keyword', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.data).to.be.an('array');",
                   "    pm.expect(json.data.length).to.be.at.least(1);",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -812,8 +1088,14 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets?sortBy=createdAt&sortOrder=desc",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ],
               "query": [
                 {
                   "key": "sortBy",
@@ -831,12 +1113,12 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -853,8 +1135,14 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets?sortBy=passwordHash",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ],
               "query": [
                 {
                   "key": "sortBy",
@@ -868,16 +1156,18 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 400 Bad Request\", function () {",
+                  "pm.test('Status code is 400 Bad Request', function () {",
                   "    pm.response.to.have.status(400);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Error code is VALIDATION_ERROR\", function () {",
-                  "    pm.expect(json.error.code).to.eql(\"VALIDATION_ERROR\");",
+                  "pm.test('Error code is VALIDATION_ERROR', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.error).to.be.an('object');",
+                  "    pm.expect(json.error.code).to.eql('VALIDATION_ERROR');",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -907,8 +1197,16 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets/{{ticketId}}/comments",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets", "{{ticketId}}", "comments"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{ticketId}}",
+                "comments"
+              ]
             }
           },
           "response": [],
@@ -916,17 +1214,19 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 201\", function () {",
+                  "pm.test('Status code is 201', function () {",
                   "    pm.response.to.have.status(201);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Comment is public\", function () {",
+                  "pm.test('Comment is public', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.data).to.be.an('object');",
                   "    pm.expect(json.data.isInternal).to.be.false;",
-                  "    pm.expect(json.data.authorId).to.be.a(\"string\");",
+                  "    pm.expect(json.data.authorId).to.be.a('string');",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -951,8 +1251,16 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets/{{ticketId}}/comments",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets", "{{ticketId}}", "comments"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{ticketId}}",
+                "comments"
+              ]
             }
           },
           "response": [],
@@ -960,16 +1268,18 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 403 Forbidden\", function () {",
+                  "pm.test('Status code is 403 Forbidden', function () {",
                   "    pm.response.to.have.status(403);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Error code is FORBIDDEN\", function () {",
-                  "    pm.expect(json.error.code).to.eql(\"FORBIDDEN\");",
+                  "pm.test('Error code is FORBIDDEN', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.error).to.be.an('object');",
+                  "    pm.expect(json.error.code).to.eql('FORBIDDEN');",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -994,8 +1304,16 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets/{{ticketId}}/comments",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets", "{{ticketId}}", "comments"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{ticketId}}",
+                "comments"
+              ]
             }
           },
           "response": [],
@@ -1003,16 +1321,18 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 201\", function () {",
+                  "pm.test('Status code is 201', function () {",
                   "    pm.response.to.have.status(201);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Comment is marked internal\", function () {",
+                  "pm.test('Comment is marked internal', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.data).to.be.an('object');",
                   "    pm.expect(json.data.isInternal).to.be.true;",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -1029,8 +1349,16 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets/{{ticketId}}/comments",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets", "{{ticketId}}", "comments"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{ticketId}}",
+                "comments"
+              ]
             }
           },
           "response": [],
@@ -1038,19 +1366,21 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Customer receives ONLY public comments\", function () {",
+                  "pm.test('Customer receives ONLY public comments', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.data).to.be.an('array');",
                   "    pm.expect(json.data.length).to.be.at.least(1);",
-                  "    json.data.forEach(function(c) {",
+                  "    json.data.forEach(function (c) {",
                   "        pm.expect(c.isInternal).to.be.false;",
                   "    });",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -1067,8 +1397,16 @@
             ],
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets/{{ticketId}}/comments",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets", "{{ticketId}}", "comments"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{ticketId}}",
+                "comments"
+              ]
             }
           },
           "response": [],
@@ -1076,18 +1414,20 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 200\", function () {",
+                  "pm.test('Status code is 200', function () {",
                   "    pm.response.to.have.status(200);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Agent sees both public and internal comments\", function () {",
-                  "    var internalFlags = json.data.map(function(c) { return c.isInternal; });",
+                  "pm.test('Agent sees both public and internal comments', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.data).to.be.an('array');",
+                  "    const internalFlags = json.data.map(function (c) { return c.isInternal; });",
                   "    pm.expect(internalFlags).to.include(true);",
                   "    pm.expect(internalFlags).to.include(false);",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -1112,8 +1452,16 @@
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/tickets/{{customerBTicketId}}/comments",
-              "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "tickets", "{{customerBTicketId}}", "comments"]
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "{{customerBTicketId}}",
+                "comments"
+              ]
             }
           },
           "response": [],
@@ -1121,16 +1469,18 @@
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code is 404 NOT_FOUND\", function () {",
+                  "pm.test('Status code is 404 NOT_FOUND', function () {",
                   "    pm.response.to.have.status(404);",
                   "});",
-                  "var json = pm.response.json();",
-                  "pm.test(\"Error code is NOT_FOUND\", function () {",
-                  "    pm.expect(json.error.code).to.eql(\"NOT_FOUND\");",
+                  "pm.test('Error code is NOT_FOUND', function () {",
+                  "    let json = null;",
+                  "    try { json = pm.response.json(); } catch (e) {}",
+                  "    pm.expect(json && json.error).to.be.an('object');",
+                  "    pm.expect(json.error.code).to.eql('NOT_FOUND');",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -1139,4 +1489,3 @@
     }
   ]
 }
-

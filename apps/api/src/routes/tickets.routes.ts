@@ -28,6 +28,8 @@ ticketsRouter.get(
   ticketsController.listTickets
 );
 
+ticketsRouter.get("/stats", ticketsController.getStats);
+
 ticketsRouter.get(
   "/:id",
   validateRequest({ params: ticketIdParamSchema }),

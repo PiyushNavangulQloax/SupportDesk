@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { listTickets } from "../api/tickets.api";
+import { listTickets, getTicketStats } from "../api/tickets.api";
 import { ticketKeys } from "./queryKeys";
 import type { ListTicketsParams, PaginatedTicketsResponse } from "../types";
 
@@ -13,3 +13,15 @@ export function useTickets(params?: ListTicketsParams) {
     queryFn: () => listTickets(params),
   });
 }
+
+/**
+ * Hook to fetch live role-based dashboard stats and activity metrics.
+ */
+export function useTicketStats() {
+  return useQuery({
+    queryKey: ticketKeys.stats(),
+    queryFn: () => getTicketStats(),
+    refetchInterval: 30000,
+  });
+}
+
