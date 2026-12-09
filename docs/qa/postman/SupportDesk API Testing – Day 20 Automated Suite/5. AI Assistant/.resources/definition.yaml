@@ -1,0 +1,3 @@
+$kind: collection
+description: AI-powered assist features mounted under `/api/v1/tickets/:id/ai`. Strictly restricted to staff roles (AGENT and ADMIN). Customers receive 403 Forbidden. Rate-limited to 10 requests per minute per user.
+order: 5000

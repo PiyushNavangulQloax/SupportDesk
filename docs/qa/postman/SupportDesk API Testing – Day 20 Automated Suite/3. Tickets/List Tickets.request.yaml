@@ -1,0 +1,37 @@
+$kind: http-request
+description: Lists tickets as authenticated Customer and verifies tenant isolation and presence of chained {{ticketId}}.
+url: "{{baseUrl}}/api/v1/tickets?page=1&limit=20&sortBy=createdAt&sortOrder=desc"
+method: GET
+queryParams:
+  page: "1"
+  limit: "20"
+  sortBy: createdAt
+  sortOrder: desc
+auth:
+  type: bearer
+  credentials:
+    token: "{{customerToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status code is 200 OK', function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON with paginated tickets list and tenant isolation', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.data).to.be.an('array');
+          pm.expect(jsonData.meta.pagination).to.be.an('object');
+          pm.expect(jsonData.meta.pagination.page).to.be.a('number');
+          pm.expect(jsonData.meta.pagination.limit).to.be.a('number');
+          pm.expect(jsonData.meta.pagination.total).to.be.a('number');
+          const cid = pm.environment.get('customerUserId');
+          jsonData.data.forEach(function (t) { pm.expect(t.createdById).to.eql(cid); });
+          const ids = jsonData.data.map(function (t) { return t.id; });
+          pm.expect(ids).to.include(pm.environment.get('ticketId'));
+      });
+    language: text/javascript
+order: 5000

@@ -14,7 +14,7 @@ export const listTicketsQuerySchema = z.object({
     .optional(),
   priority: z.enum(["P1", "P2", "P3", "P4"]).optional(),
   category: z.string().trim().optional(),
-  assigneeId: uuidSchema.optional(),
+  assigneeId: z.union([uuidSchema, z.literal("unassigned")]).optional(),
   search: z.string().trim().optional(),
   sortBy: z
     .enum(["createdAt", "updatedAt", "priority", "status", "title"])

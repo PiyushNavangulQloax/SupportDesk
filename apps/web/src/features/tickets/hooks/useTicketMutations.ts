@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createTicket, updateTicket } from "../api/tickets.api";
+import { createTicket, updateTicket, deleteTicket } from "../api/tickets.api";
 import { ticketKeys } from "./queryKeys";
 import type { CreateTicketInput, UpdateTicketInput, Ticket } from "../types";
 
@@ -31,6 +31,22 @@ export function useUpdateTicket(id: string) {
       queryClient.setQueryData(ticketKeys.detail(id), updatedTicket);
       queryClient.invalidateQueries({ queryKey: ticketKeys.detail(id) });
       queryClient.invalidateQueries({ queryKey: ticketKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: ticketKeys.stats() });
+    },
+  });
+}
+
+/**
+ * Mutation hook for deleting an existing ticket (Admin only).
+ */
+export function useDeleteTicket() {
+  const queryClient = useQueryClient();
+
+  return useMutation<{ id: string; deleted: boolean }, Error, string>({
+    mutationFn: (id: string) => deleteTicket(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ticketKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: ticketKeys.stats() });
     },
   });
 }

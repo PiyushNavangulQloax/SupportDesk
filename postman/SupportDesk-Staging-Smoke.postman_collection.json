@@ -1,0 +1,371 @@
+{
+  "info": {
+    "_postman_id": "4b8a7d6c-9c3d-4b2f-8d4e-1b2c3d4e5f60",
+    "name": "SupportDesk — Staging Smoke Suite",
+    "description": "Lightweight, repeatable smoke-test collection for SupportDesk Render staging. Uses dynamic registration credentials, collection variables, and a single login request to respect the 5-attempt/15-min production login rate limit.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://staging-api.example.com",
+      "type": "string"
+    },
+    {
+      "key": "webUrl",
+      "value": "https://staging-web.example.com",
+      "type": "string"
+    },
+    {
+      "key": "smokeEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "smokePassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "smokeToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "smokeTicketId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Frontend Availability (GET /)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Frontend responds with HTTP 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test('Frontend returns HTML content', function () {",
+              "    const ct = (pm.response.headers.get('Content-Type') || '').toLowerCase();",
+              "    pm.expect(ct).to.include('text/html');",
+              "    pm.expect(pm.response.text()).to.include('<div id=\"root\"');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{webUrl}}/",
+          "host": [
+            "{{webUrl}}"
+          ],
+          "path": [
+            ""
+          ]
+        }
+      }
+    },
+    {
+      "name": "2. Backend Health, DB & Redis Connectivity (GET /health)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Backend /health returns HTTP 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test('Response is valid JSON', function () {",
+              "    pm.response.to.be.json;",
+              "});",
+              "",
+              "pm.test('Overall status is ok', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.error).to.eql(null);",
+              "    pm.expect(json.data.status).to.eql('ok');",
+              "});",
+              "",
+              "pm.test('PostgreSQL database status is up', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.data.checks.database.status).to.eql('up');",
+              "});",
+              "",
+              "pm.test('Redis status is up', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.data.checks.redis.status).to.eql('up');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/health",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "health"
+          ]
+        }
+      }
+    },
+    {
+      "name": "3. Unauthenticated Ticket Access Rejected (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Unauthenticated ticket access returns HTTP 401', function () {",
+              "    pm.response.to.have.status(401);",
+              "});",
+              "",
+              "pm.test('Error envelope reports UNAUTHORIZED', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.data).to.eql(null);",
+              "    pm.expect(json.error.code).to.eql('UNAUTHORIZED');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/tickets",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets"
+          ]
+        }
+      }
+    },
+    {
+      "name": "4. Customer Registration (Dynamic Unique Email)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const uniqueSuffix = `${Date.now()}.${Math.floor(Math.random() * 100000)}`;",
+              "const dynamicEmail = `smoke.${uniqueSuffix}@example.com`;",
+              "const dynamicPassword = `Smk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}!A1`;",
+              "",
+              "pm.collectionVariables.unset('smokeToken');",
+              "pm.collectionVariables.unset('smokeTicketId');",
+              "pm.collectionVariables.set('smokeEmail', dynamicEmail);",
+              "pm.collectionVariables.set('smokePassword', dynamicPassword);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Registration succeeds with HTTP 201', function () {",
+              "    pm.response.to.have.status(201);",
+              "});",
+              "",
+              "pm.test('Registered user has CUSTOMER role and valid accessToken', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.data).to.be.an('object');",
+              "    pm.expect(json.data.user.role).to.eql('CUSTOMER');",
+              "    pm.expect(json.data.user.email).to.eql(pm.collectionVariables.get('smokeEmail'));",
+              "    pm.expect(json.data.accessToken).to.be.a('string').and.not.be.empty;",
+              "    pm.collectionVariables.set('smokeToken', json.data.accessToken);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Smoke Test Customer\",\n  \"email\": \"{{smokeEmail}}\",\n  \"password\": \"{{smokePassword}}\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/register",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "register"
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Authenticated Ticket Creation (201)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Ticket creation succeeds with HTTP 201', function () {",
+              "    pm.response.to.have.status(201);",
+              "});",
+              "",
+              "pm.test('Created ticket returns valid UUID and OPEN status', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.data.id).to.match(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/);",
+              "    pm.expect(json.data.status).to.eql('OPEN');",
+              "    pm.expect(json.data.priority).to.eql('P3');",
+              "    pm.collectionVariables.set('smokeTicketId', json.data.id);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{smokeToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Staging smoke verification ticket\",\n  \"description\": \"Automated CD smoke test verifying authenticated ticket persistence on PostgreSQL.\",\n  \"priority\": \"P3\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/tickets",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets"
+          ]
+        }
+      }
+    },
+    {
+      "name": "6. Ticket Retrieval by Captured ID (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Ticket retrieval returns HTTP 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test('Retrieved ticket matches captured smokeTicketId', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.data.id).to.eql(pm.collectionVariables.get('smokeTicketId'));",
+              "    pm.expect(json.data.title).to.eql('Staging smoke verification ticket');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{smokeToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/tickets/{{smokeTicketId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "tickets",
+            "{{smokeTicketId}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "7. Customer Login (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Customer login succeeds with HTTP 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "pm.test('Login returns non-empty accessToken and matching user email', function () {",
+              "    const json = pm.response.json();",
+              "    pm.expect(json.data.accessToken).to.be.a('string').and.not.be.empty;",
+              "    pm.expect(json.data.user.email).to.eql(pm.collectionVariables.get('smokeEmail'));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{smokeEmail}}\",\n  \"password\": \"{{smokePassword}}\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        }
+      }
+    }
+  ]
+}

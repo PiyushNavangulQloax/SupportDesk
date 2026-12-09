@@ -1,0 +1,55 @@
+$kind: http-request
+description: |-
+  Queries system audit logs.
+
+  Restricted to ADMIN role. Customers and Agents receive 403 Forbidden.
+  Tracks actions such as USER_CREATED, USER_ROLE_UPDATED, USER_ACTIVATED, USER_DEACTIVATED, TICKET_CREATED, TICKET_UPDATED, TICKET_DELETED.
+url: "{{baseUrl}}/api/v1/audit-logs?page=1&limit=20"
+method: GET
+queryParams:
+  - key: page
+    value: "1"
+    description: Page number (min 1)
+  - key: limit
+    value: "20"
+    description: Items per page (1-100)
+  - key: action
+    value: TICKET_CREATED
+    disabled: true
+    description: Filter by action
+  - key: targetType
+    value: TICKET
+    disabled: true
+    description: Filter by target entity type
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Status code is 200 OK", function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () { pm.expect(pm.response.responseTime).to.be.below(2000); });
+      pm.test('Response is valid JSON', function () { pm.response.to.be.json; });
+
+      pm.test("Returns array of audit records with actor details and pagination", function () {
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.data).to.be.an("array");
+          pm.expect(jsonData.meta).to.have.property("pagination");
+          pm.expect(jsonData.meta.pagination).to.have.property("total");
+      });
+
+      pm.test("Audit entries contain expected action and targetType attributes", function () {
+          const jsonData = pm.response.json();
+          if (jsonData.data.length > 0) {
+              const log = jsonData.data[0];
+              pm.expect(log).to.have.property("id");
+              pm.expect(log).to.have.property("action");
+              pm.expect(log).to.have.property("targetType");
+              pm.expect(log).to.have.property("createdAt");
+          }
+      });
+    language: text/javascript
+order: 1000

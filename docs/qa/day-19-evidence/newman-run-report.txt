@@ -1,0 +1,191 @@
+newman
+
+SupportDesk API Testing – Day 19
+
+❏ 1. Authentication
+↳ Register Customer Account
+  ┌
+  │ '[QA Setup] Dynamic testEmail set: qa.customer.1796017
+  │ 033900@example.com'
+  └
+  POST http://localhost:3000/api/v1/auth/register [201 Created, 1.52kB, 381ms]
+  ✓  Status code is 201 Created
+  ✓  Response time is within acceptable limits (< 3000ms)
+  ✓  Response has standard { data, error, meta } envelope
+  ✓  Registered user has CUSTOMER role and credentials omitted
+  ┌
+  │ '[Postman] Registered customer token and userId captur
+  │ ed: e70fdafe-834d-4649-a2b1-d3a08c2f48dd'
+  └
+
+↳ Login User
+  ┌
+  │ '[QA Rate-Limit Guard] accessToken already present in 
+  │ environment. If reusing existing session, avoid re-aut
+  │ henticating repeatedly to prevent HTTP 429 lockouts (5
+  │  attempts / 15 mins).'
+  └
+  POST http://localhost:3000/api/v1/auth/login [429 Too Many Requests, 1.21kB, 3ms]
+  ┌
+  │ '[QA Alert] IP rate limit reached on login (max 5 atte
+  │ mpts per 15 min). Reuse stored environment tokens.'
+  └
+  ✓  Login rate limit reached (HTTP 429)
+
+❏ 2. Users
+↳ List Users (Admin Only)
+  GET http://localhost:3000/api/v1/users?page=1&limit=20&role=AGENT [200 OK, 3.37kB, 39ms]
+  ✓  Status code is 200 OK
+  ✓  Response time is acceptable (< 2000ms)
+  ✓  Response envelope contains data array and pagination meta
+  ✓  Sensitive fields (passwordHash) are strictly omitted
+
+↳ Create User (Admin Only)
+  ┌
+  │ '[Postman Pre-request] Dynamic agent email generated: 
+  │ alex.agent.1796017034584@supportdesk.internal'
+  └
+  POST http://localhost:3000/api/v1/users [201 Created, 1.22kB, 359ms]
+  ✓  Status code is 201 Created
+  ✓  User successfully created with specified role and password redacted
+  ┌
+  │ '[Postman] Created user ID stored: bb70fab2-a0ef-49ee-
+  │ 9e5f-74c33c947f5e'
+  └
+
+↳ Get User by ID (Admin Only)
+  GET http://localhost:3000/api/v1/users/bb70fab2-a0ef-49ee-9e5f-74c33c947f5e [200 OK, 1.21kB, 3ms]
+  ✓  Status code is 200 OK
+  ✓  Returns expected user record matching userId
+
+↳ Update User Profile (Admin Only)
+  PATCH http://localhost:3000/api/v1/users/bb70fab2-a0ef-49ee-9e5f-74c33c947f5e [200 OK, 1.22kB, 6ms]
+  ✓  Status code is 200 OK
+  ✓  Updated user attributes match request
+
+↳ Update User Status (Admin Only)
+  PATCH http://localhost:3000/api/v1/users/bb70fab2-a0ef-49ee-9e5f-74c33c947f5e/status [200 OK, 1.22kB, 6ms]
+  ✓  Status code is 200 OK
+  ✓  User isActive status updated successfully
+
+❏ 3. Tickets
+↳ Create Support Ticket
+  POST http://localhost:3000/api/v1/tickets [201 Created, 1.54kB, 7ms]
+  ✓  Status code is 201 Created
+  ✓  Ticket created with OPEN status and derived creator ID
+  ┌
+  │ '[Postman] Created ticket ID stored: 9afb54e1-f33c-4f7
+  │ 5-933b-a85b54fd32de'
+  └
+
+↳ Get Ticket by ID
+  GET http://localhost:3000/api/v1/tickets/9afb54e1-f33c-4f75-933b-a85b54fd32de [200 OK, 1.54kB, 3ms]
+  ✓  Status code is 200 OK
+  ✓  Returns single ticket object with relational details
+
+↳ Update Ticket
+  PATCH http://localhost:3000/api/v1/tickets/9afb54e1-f33c-4f75-933b-a85b54fd32de [200 OK, 1.54kB, 10ms]
+  ✓  Status code is 200 OK
+  ✓  Ticket fields updated successfully
+
+↳ List Tickets
+  GET http://localhost:3000/api/v1/tickets?page=1&limit=20&sortBy=createdAt&sortOrder=desc [200 OK, 1.6kB, 10ms]
+  ✓  Status code is 200 OK
+  ✓  Response returns paginated tickets list
+
+↳ Get Ticket Dashboard Stats
+  GET http://localhost:3000/api/v1/tickets/stats [200 OK, 1.63kB, 15ms]
+  ✓  Status code is 200 OK
+  ✓  Returns role-specific metric counts
+
+↳ Delete Ticket (Admin Only)
+  POST http://localhost:3000/api/v1/tickets [201 Created, 1.53kB, 6ms]
+  ┌
+  │ '[Postman Pre-request] Disposable ticket created for D
+  │ ELETE: 916c9eb0-68a6-4099-b026-fc6f7860b62b'
+  └
+  DELETE http://localhost:3000/api/v1/tickets/916c9eb0-68a6-4099-b026-fc6f7860b62b [200 OK, 1.03kB, 4ms]
+  ✓  Ticket successfully deleted (HTTP 200 OK)
+
+❏ 4. Comments
+↳ Create Comment on Ticket
+  POST http://localhost:3000/api/v1/tickets/9afb54e1-f33c-4f75-933b-a85b54fd32de/comments [201 Created, 1.41kB, 5ms]
+  ✓  Status code is 201 Created
+  ✓  Comment created with proper parent ticket and author reference
+  ┌
+  │ '[Postman] Created comment ID stored: ace3633b-a6c7-41
+  │ 9a-add3-2a122d473756'
+  └
+
+↳ List Comments for Ticket
+  GET http://localhost:3000/api/v1/tickets/9afb54e1-f33c-4f75-933b-a85b54fd32de/comments [200 OK, 1.4kB, 3ms]
+  ✓  Status code is 200 OK
+  ✓  Returns array of comments with proper structure
+  ✓  Internal notes secrecy enforcement for customers
+
+❏ 5. AI Assistant
+↳ Suggest Reply Stream (SSE - Staff Only)
+  POST http://localhost:3000/api/v1/tickets/9afb54e1-f33c-4f75-933b-a85b54fd32de/ai/suggest-reply [200 OK, 2.11kB, 974ms]
+  ✓  Status code is 200 OK
+  ✓  Content-Type is text/event-stream for SSE delivery
+  ✓  SSE stream delivers data chunks and terminates with [DONE]
+
+↳ Auto-Categorize & Priority (Staff Only)
+  POST http://localhost:3000/api/v1/tickets/9afb54e1-f33c-4f75-933b-a85b54fd32de/ai/categorize [200 OK, 1.52kB, 917ms]
+  ✓  Status code is 200 OK
+  ✓  Returns structured category, priority, and reasoning proposal
+  ✓  Metadata contains model, promptVersion, and telemetry usage
+
+❏ 6. Audit Logs
+↳ List Audit Logs (Admin Only)
+  GET http://localhost:3000/api/v1/audit-logs?page=1&limit=20 [200 OK, 10.39kB, 9ms]
+  ✓  Status code is 200 OK
+  ✓  Returns array of audit records with actor details and pagination
+  ✓  Audit entries contain expected action and targetType attributes
+
+❏ 7. Health & Documentation
+↳ Overall Service Health Check
+  GET http://localhost:3000/health [200 OK, 1.14kB, 3ms]
+  ✓  Status code is 200 OK (Service Healthy)
+  ✓  Dependencies status is 'ok' with PostgreSQL and Redis up
+
+↳ Liveness Probe
+  GET http://localhost:3000/health/live [200 OK, 1.05kB, 1ms]
+  ✓  Status code is 200 OK
+  ✓  Process is alive and reports uptime
+
+↳ Readiness Probe
+  GET http://localhost:3000/health/ready [200 OK, 1.06kB, 3ms]
+  ✓  Readiness probe indicates ready (HTTP 200 OK)
+  ✓  Service is ready with database and redis up
+
+↳ OpenAPI 3.0.3 Specification (JSON)
+  GET http://localhost:3000/docs/openapi.json [200 OK, 19.46kB, 1ms]
+  ✓  Status code is 200 OK
+  ✓  Content-Type is application/json
+  ✓  Valid OpenAPI 3.0.3 specification object
+
+↳ Swagger UI Documentation Portal
+  GET http://localhost:3000/docs/ [200 OK, 4.06kB, 1ms]
+  ✓  Status code is 200 OK or 301/302 Redirect
+  ✓  HTML content contains Swagger UI bundle
+
+┌─────────────────────────┬────────────────────┬───────────────────┐
+│                         │           executed │            failed │
+├─────────────────────────┼────────────────────┼───────────────────┤
+│              iterations │                  1 │                 0 │
+├─────────────────────────┼────────────────────┼───────────────────┤
+│                requests │                 24 │                 0 │
+├─────────────────────────┼────────────────────┼───────────────────┤
+│            test-scripts │                 23 │                 0 │
+├─────────────────────────┼────────────────────┼───────────────────┤
+│      prerequest-scripts │                  4 │                 0 │
+├─────────────────────────┼────────────────────┼───────────────────┤
+│              assertions │                 53 │                 0 │
+├─────────────────────────┴────────────────────┴───────────────────┤
+│ total run duration: 3.2s                                         │
+├──────────────────────────────────────────────────────────────────┤
+│ total data received: 42.02kB (approx)                            │
+├──────────────────────────────────────────────────────────────────┤
+│ average response time: 115ms [min: 1ms, max: 974ms, s.d.: 269ms] │
+└──────────────────────────────────────────────────────────────────┘

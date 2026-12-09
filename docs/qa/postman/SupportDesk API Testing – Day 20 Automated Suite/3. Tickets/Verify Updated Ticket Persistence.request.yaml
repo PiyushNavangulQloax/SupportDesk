@@ -1,0 +1,30 @@
+$kind: http-request
+description: "Chaining verification step: re-fetches {{ticketId}} to confirm PATCH updates persisted."
+url: "{{baseUrl}}/api/v1/tickets/:id"
+method: GET
+pathVariables:
+  - key: id
+    value: "{{ticketId}}"
+    description: Ticket UUID
+auth:
+  type: bearer
+  credentials:
+    token: "{{customerToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status code is 200 OK', function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Updated ticket fields (priority=P1) persisted in database', function () {
+          pm.response.to.be.json;
+          const t = pm.response.json().data;
+          pm.expect(t.id).to.eql(pm.environment.get('ticketId'));
+          pm.expect(t.priority).to.eql('P1');
+          pm.expect(t.category).to.eql('Billing');
+      });
+    language: text/javascript
+order: 4000
