@@ -1,0 +1,349 @@
+name: SupportDesk CD (Render Staging)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-render-staging
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate Build & Backend Docker Image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: 1. Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: 2. Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+          cache-dependency-path: |
+            apps/api/package-lock.json
+            apps/web/package-lock.json
+
+      - name: 3. Install Backend Dependencies
+        env:
+          DATABASE_URL: "postgresql://placeholder:placeholder@localhost:5432/placeholder?schema=public"
+        run: npm --prefix apps/api ci --legacy-peer-deps
+
+      - name: 4. Generate Prisma Client
+        working-directory: apps/api
+        env:
+          DATABASE_URL: "postgresql://placeholder:placeholder@localhost:5432/placeholder?schema=public"
+        run: npx prisma generate
+
+      - name: 5. Backend Typecheck & Production Build
+        run: |
+          npm --prefix apps/api run typecheck
+          npm --prefix apps/api run build
+
+      - name: 6. Install Frontend Dependencies
+        run: npm --prefix apps/web ci
+
+      - name: 7. Frontend Typecheck & Production Build
+        run: |
+          npm --prefix apps/web run typecheck
+          npm --prefix apps/web run build
+
+      - name: 8. Verify Backend Docker Image Builds
+        run: docker build -t supportdesk-api:cd ./apps/api
+
+  deploy-render:
+    name: Deploy to Render Staging
+    runs-on: ubuntu-latest
+    needs: validate
+    permissions:
+      contents: read
+
+    steps:
+      - name: 1. Verify Required Secrets Are Configured
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_BACKEND_SERVICE_ID: ${{ secrets.RENDER_BACKEND_SERVICE_ID }}
+          RENDER_FRONTEND_SERVICE_ID: ${{ secrets.RENDER_FRONTEND_SERVICE_ID }}
+          STAGING_API_URL: ${{ secrets.STAGING_API_URL }}
+          STAGING_WEB_URL: ${{ secrets.STAGING_WEB_URL }}
+        run: |
+          set -euo pipefail
+          for var_name in RENDER_API_KEY RENDER_BACKEND_SERVICE_ID RENDER_FRONTEND_SERVICE_ID STAGING_API_URL STAGING_WEB_URL; do
+            if [ -z "${!var_name:-}" ]; then
+              echo "::error::Required GitHub Secret ${var_name} is missing or empty."
+              exit 1
+            fi
+          done
+          echo "All required deployment secrets are configured."
+
+      - name: 2. Trigger & Poll Backend Deployment on Render
+        id: deploy_backend
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          SERVICE_ID: ${{ secrets.RENDER_BACKEND_SERVICE_ID }}
+        run: |
+          set -euo pipefail
+          tmp_resp="$(mktemp)"
+          http_code="$(curl -sS -o "$tmp_resp" -w "%{http_code}" \
+            -X POST "https://api.render.com/v1/services/${SERVICE_ID}/deploys" \
+            -H "Authorization: Bearer ${RENDER_API_KEY}" \
+            -H "Accept: application/json" \
+            -H "Content-Type: application/json" \
+            -d "{\"commitId\":\"${GITHUB_SHA}\"}")"
+
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "::error::Failed to trigger backend deploy (HTTP ${http_code})."
+            rm -f "$tmp_resp"
+            exit 1
+          fi
+
+          deploy_id="$(jq -r '.id // empty' "$tmp_resp")"
+          rm -f "$tmp_resp"
+          if [ -z "$deploy_id" ]; then
+            echo "::error::Render API did not return a backend deploy ID."
+            exit 1
+          fi
+
+          echo "Backend deploy triggered: ${deploy_id}"
+          echo "deploy_id=${deploy_id}" >> "$GITHUB_OUTPUT"
+
+          # Poll up to 60 attempts * 15s = 15 minutes
+          for attempt in $(seq 1 60); do
+            poll_resp="$(mktemp)"
+            poll_code="$(curl -sS -o "$poll_resp" -w "%{http_code}" \
+              -H "Authorization: Bearer ${RENDER_API_KEY}" \
+              -H "Accept: application/json" \
+              "https://api.render.com/v1/services/${SERVICE_ID}/deploys/${deploy_id}")"
+
+            if [ "$poll_code" -lt 200 ] || [ "$poll_code" -ge 300 ]; then
+              echo "::error::Failed polling backend deploy status (HTTP ${poll_code})."
+              rm -f "$poll_resp"
+              exit 1
+            fi
+
+            status="$(jq -r '.status // empty' "$poll_resp")"
+            rm -f "$poll_resp"
+            echo "Backend deploy [${deploy_id}] attempt ${attempt}/60: status=${status}"
+
+            case "$status" in
+              live)
+                echo "Backend deployment is live."
+                exit 0
+                ;;
+              build_failed|update_failed|pre_deploy_failed|canceled|deactivated)
+                echo "::error::Backend deployment terminated with status: ${status}"
+                exit 1
+                ;;
+              created|queued|build_in_progress|update_in_progress|pre_deploy_in_progress)
+                sleep 15
+                ;;
+              *)
+                echo "::error::Unexpected Render deploy status: ${status}"
+                exit 1
+                ;;
+            esac
+          done
+
+          echo "::error::Backend deployment timed out after 15 minutes."
+          exit 1
+
+      - name: 3. Verify Backend Health Endpoint (/health)
+        env:
+          STAGING_API_URL: ${{ secrets.STAGING_API_URL }}
+        run: |
+          set -euo pipefail
+          api_url="${STAGING_API_URL%/}"
+          for attempt in $(seq 1 12); do
+            health_file="$(mktemp)"
+            code="$(curl -sS --max-time 20 -o "$health_file" -w "%{http_code}" "${api_url}/health" || echo "000")"
+            if [ "$code" = "200" ]; then
+              db_status="$(jq -r '.data.checks.database.status // empty' "$health_file")"
+              redis_status="$(jq -r '.data.checks.redis.status // empty' "$health_file")"
+              rm -f "$health_file"
+              if [ "$db_status" = "up" ] && [ "$redis_status" = "up" ]; then
+                echo "Backend /health verified: HTTP 200 (database=up, redis=up)."
+                exit 0
+              fi
+              echo "Attempt ${attempt}/12: /health returned 200 but checks incomplete (db=${db_status}, redis=${redis_status})."
+            else
+              rm -f "$health_file"
+              echo "Attempt ${attempt}/12: /health returned HTTP ${code}; retrying in 10s..."
+            fi
+            sleep 10
+          done
+          echo "::error::Backend /health verification failed after 2 minutes."
+          exit 1
+
+      - name: 4. Trigger & Poll Frontend Deployment on Render
+        id: deploy_frontend
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          SERVICE_ID: ${{ secrets.RENDER_FRONTEND_SERVICE_ID }}
+        run: |
+          set -euo pipefail
+          tmp_resp="$(mktemp)"
+          http_code="$(curl -sS -o "$tmp_resp" -w "%{http_code}" \
+            -X POST "https://api.render.com/v1/services/${SERVICE_ID}/deploys" \
+            -H "Authorization: Bearer ${RENDER_API_KEY}" \
+            -H "Accept: application/json" \
+            -H "Content-Type: application/json" \
+            -d "{\"commitId\":\"${GITHUB_SHA}\"}")"
+
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "::error::Failed to trigger frontend deploy (HTTP ${http_code})."
+            rm -f "$tmp_resp"
+            exit 1
+          fi
+
+          deploy_id="$(jq -r '.id // empty' "$tmp_resp")"
+          rm -f "$tmp_resp"
+          if [ -z "$deploy_id" ]; then
+            echo "::error::Render API did not return a frontend deploy ID."
+            exit 1
+          fi
+
+          echo "Frontend deploy triggered: ${deploy_id}"
+          echo "deploy_id=${deploy_id}" >> "$GITHUB_OUTPUT"
+
+          # Poll up to 40 attempts * 15s = 10 minutes
+          for attempt in $(seq 1 40); do
+            poll_resp="$(mktemp)"
+            poll_code="$(curl -sS -o "$poll_resp" -w "%{http_code}" \
+              -H "Authorization: Bearer ${RENDER_API_KEY}" \
+              -H "Accept: application/json" \
+              "https://api.render.com/v1/services/${SERVICE_ID}/deploys/${deploy_id}")"
+
+            if [ "$poll_code" -lt 200 ] || [ "$poll_code" -ge 300 ]; then
+              echo "::error::Failed polling frontend deploy status (HTTP ${poll_code})."
+              rm -f "$poll_resp"
+              exit 1
+            fi
+
+            status="$(jq -r '.status // empty' "$poll_resp")"
+            rm -f "$poll_resp"
+            echo "Frontend deploy [${deploy_id}] attempt ${attempt}/40: status=${status}"
+
+            case "$status" in
+              live)
+                echo "Frontend deployment is live."
+                exit 0
+                ;;
+              build_failed|update_failed|pre_deploy_failed|canceled|deactivated)
+                echo "::error::Frontend deployment terminated with status: ${status}"
+                exit 1
+                ;;
+              created|queued|build_in_progress|update_in_progress|pre_deploy_in_progress)
+                sleep 15
+                ;;
+              *)
+                echo "::error::Unexpected Render deploy status: ${status}"
+                exit 1
+                ;;
+            esac
+          done
+
+          echo "::error::Frontend deployment timed out after 10 minutes."
+          exit 1
+
+      - name: 5. Verify Frontend Root Endpoint (/)
+        env:
+          STAGING_WEB_URL: ${{ secrets.STAGING_WEB_URL }}
+        run: |
+          set -euo pipefail
+          web_url="${STAGING_WEB_URL%/}"
+          for attempt in $(seq 1 6); do
+            code="$(curl -sS --max-time 15 -o /dev/null -w "%{http_code}" "${web_url}/" || echo "000")"
+            if [ "$code" = "200" ]; then
+              echo "Frontend / verified: HTTP 200."
+              exit 0
+            fi
+            echo "Attempt ${attempt}/6: Frontend returned HTTP ${code}; retrying in 5s..."
+            sleep 5
+          done
+          echo "::error::Frontend root verification failed."
+          exit 1
+
+      - name: 6. Publish Deployment Summary
+        if: always()
+        run: |
+          {
+            echo "### Render Staging Deployment"
+            echo "- **Commit:** \`${GITHUB_SHA}\`"
+            echo "- **Backend Deploy ID:** \`${{ steps.deploy_backend.outputs.deploy_id || 'N/A' }}\`"
+            echo "- **Frontend Deploy ID:** \`${{ steps.deploy_frontend.outputs.deploy_id || 'N/A' }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  smoke-tests:
+    name: Post-Deployment Newman Smoke Tests
+    runs-on: ubuntu-latest
+    needs: deploy-render
+    permissions:
+      contents: read
+
+    steps:
+      - name: 1. Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: 2. Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 3. Install Newman CLI
+        run: npm install -g newman
+
+      - name: 4. Run Staging Smoke Collection
+        env:
+          STAGING_API_URL: ${{ secrets.STAGING_API_URL }}
+          STAGING_WEB_URL: ${{ secrets.STAGING_WEB_URL }}
+        run: |
+          set -euo pipefail
+          collection="postman/SupportDesk-Staging-Smoke.postman_collection.json"
+          environment="postman/SupportDesk-Staging.postman_environment.json"
+          if [ ! -f "$collection" ]; then
+            echo "::error::Smoke collection not found at ${collection}."
+            exit 1
+          fi
+          newman run "$collection" \
+            -e "$environment" \
+            --env-var "baseUrl=${STAGING_API_URL%/}" \
+            --env-var "webUrl=${STAGING_WEB_URL%/}" \
+            --reporters cli,json \
+            --reporter-json-export /tmp/newman-smoke-report.json
+
+      - name: 5. Publish Smoke Test Summary
+        if: always()
+        run: |
+          if [ -f /tmp/newman-smoke-report.json ]; then
+            node -e '
+              const fs = require("fs");
+              const r = JSON.parse(fs.readFileSync("/tmp/newman-smoke-report.json", "utf8"));
+              const s = r.run?.stats || {};
+              const f = r.run?.failures || [];
+              const summary = [
+                "### Staging Smoke Test Results (Newman)",
+                `- **Requests:** ${s.requests?.total ?? 0} total (${s.requests?.failed ?? 0} failed)`,
+                `- **Assertions:** ${s.assertions?.total ?? 0} total (${s.assertions?.failed ?? 0} failed)`,
+                `- **Test Scripts:** ${s.testScripts?.total ?? 0} total (${s.testScripts?.failed ?? 0} failed)`
+              ];
+              if (f.length > 0) {
+                summary.push("", "**Failures:**");
+                for (const item of f) {
+                  summary.push(`- \`${item.source?.name || "Unknown"}\`: ${item.error?.message || "Assertion failed"}`);
+                }
+              }
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join("\n") + "\n");
+            '
+          else
+            echo "### Staging Smoke Test Results" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Newman report was not generated (check previous step logs)." >> "$GITHUB_STEP_SUMMARY"
+          fi
