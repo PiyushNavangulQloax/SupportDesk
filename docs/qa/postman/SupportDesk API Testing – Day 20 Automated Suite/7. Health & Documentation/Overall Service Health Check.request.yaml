@@ -1,0 +1,31 @@
+$kind: http-request
+description: |-
+  Primary operational health check.
+
+  Checks real-time connectivity to PostgreSQL and Redis with a 2000ms timeout.
+  - 200 OK: All dependencies operational (`status: "ok"`).
+  - 503 Service Unavailable: One or more critical dependencies unavailable (`status: "degraded"`). QA assertion strictly enforces 200 OK for successful health.
+url: "{{baseUrl}}/health"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Status code is 200 OK (Service Healthy)", function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test("Response is valid JSON and within 2000ms", function () {
+          pm.response.to.be.json;
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test("Dependencies status is ok with PostgreSQL and Redis up", function () {
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.data.status).to.eql("ok");
+          pm.expect(jsonData.data.checks.database.status).to.eql("up");
+          pm.expect(jsonData.data.checks.redis.status).to.eql("up");
+          pm.expect(jsonData.data.checks.database.latencyMs).to.be.a("number");
+          pm.expect(jsonData.data.checks.redis.latencyMs).to.be.a("number");
+      });
+    language: text/javascript
+order: 1000

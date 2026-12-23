@@ -74,7 +74,9 @@ export class TicketsRepository {
     if (filters.createdById) {
       where.createdById = filters.createdById;
     }
-    if (filters.assigneeId) {
+    if (filters.assigneeId === "unassigned") {
+      where.assigneeId = null;
+    } else if (filters.assigneeId) {
       where.assigneeId = filters.assigneeId;
     }
     if (filters.search) {

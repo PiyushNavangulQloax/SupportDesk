@@ -3,6 +3,21 @@
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
+# Stage 0: Generate Prisma Client Types for Shared API Schemas
+# ------------------------------------------------------------------------------
+FROM node:22-alpine AS prisma-gen
+
+WORKDIR /workspace/apps/api
+
+ENV DATABASE_URL="postgresql://placeholder:placeholder@localhost:5432/placeholder"
+
+RUN apk add --no-cache openssl libc6-compat
+
+COPY apps/api/package.json apps/api/package-lock.json apps/api/prisma.config.ts ./
+COPY apps/api/prisma ./prisma/
+RUN npm ci --legacy-peer-deps
+
+# ------------------------------------------------------------------------------
 # Stage 1: Build Single Page Application (SPA)
 # ------------------------------------------------------------------------------
 FROM node:22-alpine AS builder
@@ -21,8 +36,9 @@ RUN ln -s /workspace/apps/web/node_modules /workspace/node_modules && \
     mkdir -p /workspace/apps/api && \
     ln -s /workspace/apps/web/node_modules /workspace/apps/api/node_modules
 
-# Copy shared schemas from API and full Web source tree
+# Copy shared schemas + generated Prisma client from prisma-gen and full Web source tree
 COPY apps/api/src/schemas ./apps/api/src/schemas
+COPY --from=prisma-gen /workspace/apps/api/src/generated/prisma ./apps/api/src/generated/prisma
 COPY apps/web ./apps/web
 
 # Build static bundle

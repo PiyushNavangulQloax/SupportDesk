@@ -1,0 +1,122 @@
+{
+  "updatedAt": "2026-12-23T10:31:09.588Z",
+  "createdAt": "2026-12-23T10:25:48.702Z",
+  "id": "LBX17faiZMIR0OQ4",
+  "name": "SupportDesk - Downstream Failure Test",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "4a765c86-5e21-4372-96fd-b52a1cc1e591",
+      "name": "When clicking \u2018Execute workflow\u2019"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:5001/api/v1/downstream-failure-test",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "a49f2cac-6472-4083-8679-52e4f5990f2b",
+      "name": "HTTP Request",
+      "retryOnFail": false,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1d67f7b-6018-403e-bde4-9bcb6d90cfd6",
+              "name": "failureDetected",
+              "value": "true",
+              "type": "string"
+            },
+            {
+              "id": "65613894-d742-46fb-be96-4a58ab78d179",
+              "name": "httpStatus",
+              "value": "={{ $json.details.httpCode }}",
+              "type": "number"
+            },
+            {
+              "id": "378696db-4813-4755-bf60-94c83b0ecb60",
+              "name": "errorMessage",
+              "value": "={{ $json.details.message }}",
+              "type": "string"
+            },
+            {
+              "id": "b2c73429-97f8-452c-b089-b4d982afd245",
+              "name": "workflowName",
+              "value": "SupportDesk - Downstream Failure Test",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "b11cb743-f081-4aed-9bb7-080668b5033e",
+      "name": "Edit Fields"
+    }
+  ],
+  "connections": {
+    "When clicking \u2018Execute workflow\u2019": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "66d520c4-5907-4559-a1aa-4ed9787ae45a",
+  "activeVersionId": null,
+  "versionCounter": 23,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

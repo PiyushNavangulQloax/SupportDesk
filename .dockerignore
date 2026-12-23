@@ -3,9 +3,17 @@ dist
 .env
 .env.*
 !.env.example
+!.env.production.example
 *.log
 .git
 .github
+.postman
+.agents
+agents
+automation
 docs
+postman
+reports
 coverage
+*.md
 supportdesk_messy_express_demo.js

@@ -1,0 +1,45 @@
+$kind: http-request
+description: |-
+  Feature B: Proposes categorization and priority classification for human agent triage.
+
+  Behavior:
+  - Read-only proposal. Does NOT mutate the ticket in the database.
+  - Exclusively staff only (AGENT, ADMIN). Customers receive 403 Forbidden.
+  - Rate limit: 10 requests/minute per user.
+url: "{{baseUrl}}/api/v1/tickets/:id/ai/categorize"
+method: POST
+headers:
+  Content-Type: application/json
+pathVariables:
+  - key: id
+    value: "{{ticketId}}"
+    description: Ticket UUID
+auth:
+  type: bearer
+  credentials:
+    token: "{{agentToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Status code is 200 OK", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Returns structured category, priority, and reasoning proposal", function () {
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.data).to.have.property("category");
+          pm.expect(jsonData.data).to.have.property("priority");
+          pm.expect(jsonData.data).to.have.property("reasoning");
+          pm.expect(["Technical", "Billing", "Account", "General", "Feature Request"]).to.include(jsonData.data.category);
+          pm.expect(["P1", "P2", "P3", "P4"]).to.include(jsonData.data.priority);
+      });
+
+      pm.test("Metadata contains model, promptVersion, and telemetry usage", function () {
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.meta).to.have.property("model");
+          pm.expect(jsonData.meta).to.have.property("promptVersion");
+          pm.expect(jsonData.meta).to.have.property("usage");
+      });
+      pm.test("Response is valid JSON and within AI timeout (< 10000ms)", function () { pm.response.to.be.json; pm.expect(pm.response.responseTime).to.be.below(10000); });
+    language: text/javascript
+order: 2000

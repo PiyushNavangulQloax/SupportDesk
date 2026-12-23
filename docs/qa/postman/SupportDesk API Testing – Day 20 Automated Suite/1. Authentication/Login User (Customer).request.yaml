@@ -1,0 +1,56 @@
+$kind: http-request
+description: Authenticates the registered customer account, validates token presence/type, and updates environment tokens.
+url: "{{baseUrl}}/api/v1/auth/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": "{{testEmail}}",
+      "password": "{{testPassword}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      pm.test('Login returns 200 OK', function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON conforming to { data, error, meta } envelope', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData).to.have.property('data');
+          pm.expect(jsonData.error).to.be.null;
+      });
+      pm.test('Authentication token exists and is a non-empty string', function () {
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.data).to.have.property('accessToken');
+          pm.expect(jsonData.data.accessToken).to.be.a('string');
+          pm.expect(jsonData.data.accessToken.length).to.be.above(0);
+      });
+      pm.test('User profile has required properties and omits passwordHash', function () {
+          const jsonData = pm.response.json();
+          const u = jsonData.data.user;
+          pm.expect(u).to.be.an('object');
+          pm.expect(u.id).to.match(UUID_REGEX);
+          pm.expect(u.email).to.eql(pm.environment.get('testEmail'));
+          pm.expect(u.role).to.eql('CUSTOMER');
+          pm.expect(u.isActive).to.be.a('boolean');
+          pm.expect(u).to.not.have.property('passwordHash');
+      });
+      const resJson = pm.response.json();
+      if (resJson && resJson.data && resJson.data.accessToken) {
+          pm.environment.set('accessToken', resJson.data.accessToken);
+          pm.environment.set('customerToken', resJson.data.accessToken);
+          pm.environment.set('customerUserId', resJson.data.user.id);
+          pm.environment.set('userId', resJson.data.user.id);
+      }
+    language: text/javascript
+order: 2000

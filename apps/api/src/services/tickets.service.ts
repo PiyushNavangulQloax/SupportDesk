@@ -2,11 +2,12 @@ import {
   ticketsRepository,
   TicketsRepository,
   type TicketRecord,
-  type TicketStatus,
   type TicketPriority,
 } from "../repositories/tickets.repository.js";
 import { NotFoundError, BadRequestError, ForbiddenError } from "../errors/appError.js";
-import { UserRole } from "../generated/prisma/enums.js";
+import { UserRole, TicketStatus } from "../generated/prisma/enums.js";
+import { prisma } from "../config/database.js";
+import { auditService } from "./audit.service.js";
 import type { AuthenticatedUser } from "../types/express.js";
 import type {
   ListTicketsQuery,
@@ -95,7 +96,7 @@ export class TicketsService {
         : undefined;
 
     // Always derive createdById from authenticated user
-    return this.repo.create({
+    const ticket = await this.repo.create({
       title: input.title,
       description: input.description,
       priority: input.priority as TicketPriority | undefined,
@@ -104,6 +105,20 @@ export class TicketsService {
       assigneeId,
       slaDueAt,
     });
+
+    void auditService.log({
+      actorId: user.id,
+      action: "TICKET_CREATED",
+      targetType: "TICKET",
+      targetId: ticket.id,
+      details: {
+        title: ticket.title,
+        priority: ticket.priority,
+        category: ticket.category,
+      },
+    });
+
+    return ticket;
   }
 
   async updateTicket(
@@ -137,7 +152,7 @@ export class TicketsService {
         ? new Date(input.slaDueAt)
         : undefined;
 
-    return this.repo.update(id, {
+    const updated = await this.repo.update(id, {
       title: input.title,
       description: input.description,
       status: input.status as TicketStatus | undefined,
@@ -146,6 +161,23 @@ export class TicketsService {
       assigneeId: input.assigneeId,
       slaDueAt,
     });
+
+    if (input.status || input.assigneeId !== undefined || input.priority) {
+      void auditService.log({
+        actorId: user.id,
+        action: "TICKET_UPDATED",
+        targetType: "TICKET",
+        targetId: id,
+        details: {
+          previousStatus: existing.status,
+          newStatus: updated.status,
+          previousAssigneeId: existing.assigneeId,
+          newAssigneeId: updated.assigneeId,
+        },
+      });
+    }
+
+    return updated;
   }
 
   async deleteTicket(
@@ -170,7 +202,141 @@ export class TicketsService {
     }
 
     await this.repo.delete(id);
+
+    void auditService.log({
+      actorId: user.id,
+      action: "TICKET_DELETED",
+      targetType: "TICKET",
+      targetId: id,
+      details: { title: existing.title },
+    });
+
     return { id, deleted: true };
+  }
+
+  async getStats(user: AuthenticatedUser) {
+    if (user.role === UserRole.CUSTOMER) {
+      const [open, inProgress, resolved, total, recentTickets] = await Promise.all([
+        prisma.ticket.count({ where: { createdById: user.id, status: TicketStatus.OPEN } }),
+        prisma.ticket.count({ where: { createdById: user.id, status: TicketStatus.IN_PROGRESS } }),
+        prisma.ticket.count({ where: { createdById: user.id, status: { in: [TicketStatus.RESOLVED, TicketStatus.CLOSED] } } }),
+        prisma.ticket.count({ where: { createdById: user.id } }),
+        prisma.ticket.findMany({
+          where: { createdById: user.id },
+          orderBy: { updatedAt: "desc" },
+          take: 5,
+          include: {
+            createdBy: { select: { id: true, name: true, email: true } },
+            assignee: { select: { id: true, name: true, email: true } },
+          },
+        }),
+      ]);
+
+      return {
+        role: "CUSTOMER",
+        counts: { open, inProgress, resolved, total },
+        recentTickets,
+      };
+    }
+
+    if (user.role === UserRole.AGENT) {
+      const startOfDay = new Date();
+      startOfDay.setHours(0, 0, 0, 0);
+
+      const [myAssigned, unassigned, open, pending, resolvedToday, total, recentTickets] = await Promise.all([
+        prisma.ticket.count({ where: { assigneeId: user.id, status: { not: TicketStatus.CLOSED } } }),
+        prisma.ticket.count({ where: { assigneeId: null, status: { notIn: [TicketStatus.RESOLVED, TicketStatus.CLOSED] } } }),
+        prisma.ticket.count({ where: { status: TicketStatus.OPEN } }),
+        prisma.ticket.count({ where: { status: TicketStatus.WAITING_ON_CUSTOMER } }),
+        prisma.ticket.count({
+          where: {
+            status: TicketStatus.RESOLVED,
+            updatedAt: { gte: startOfDay },
+          },
+        }),
+        prisma.ticket.count(),
+        prisma.ticket.findMany({
+          orderBy: { updatedAt: "desc" },
+          take: 5,
+          include: {
+            createdBy: { select: { id: true, name: true, email: true } },
+            assignee: { select: { id: true, name: true, email: true } },
+          },
+        }),
+      ]);
+
+      return {
+        role: "AGENT",
+        counts: { myAssigned, unassigned, open, pending, resolvedToday, total },
+        recentTickets,
+      };
+    }
+
+    // ADMIN Role
+    const [
+      totalTickets,
+      openCount,
+      inProgressCount,
+      pendingCount,
+      resolvedCount,
+      unassignedCount,
+      totalCustomers,
+      totalAgents,
+      recentActivity,
+      agentUsers,
+    ] = await Promise.all([
+      prisma.ticket.count(),
+      prisma.ticket.count({ where: { status: TicketStatus.OPEN } }),
+      prisma.ticket.count({ where: { status: TicketStatus.IN_PROGRESS } }),
+      prisma.ticket.count({ where: { status: TicketStatus.WAITING_ON_CUSTOMER } }),
+      prisma.ticket.count({ where: { status: { in: [TicketStatus.RESOLVED, TicketStatus.CLOSED] } } }),
+      prisma.ticket.count({ where: { assigneeId: null, status: { notIn: [TicketStatus.RESOLVED, TicketStatus.CLOSED] } } }),
+      prisma.user.count({ where: { role: UserRole.CUSTOMER } }),
+      prisma.user.count({ where: { role: UserRole.AGENT } }),
+      prisma.auditLog.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 10,
+        include: { actor: { select: { id: true, name: true, email: true, role: true } } },
+      }),
+      prisma.user.findMany({
+        where: { role: UserRole.AGENT },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          _count: {
+            select: {
+              assignedTickets: {
+                where: { status: { notIn: [TicketStatus.CLOSED, TicketStatus.RESOLVED] } },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+
+    const workloadByAgent = agentUsers.map((a) => ({
+      agentId: a.id,
+      agentName: a.name,
+      agentEmail: a.email,
+      activeTickets: a._count.assignedTickets,
+    }));
+
+    return {
+      role: "ADMIN",
+      counts: {
+        totalTickets,
+        openCount,
+        inProgressCount,
+        pendingCount,
+        resolvedCount,
+        unassignedCount,
+        totalCustomers,
+        totalAgents,
+      },
+      workloadByAgent,
+      recentActivity,
+    };
   }
 }
 

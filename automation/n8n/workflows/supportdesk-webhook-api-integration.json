@@ -1,0 +1,440 @@
+{
+  "updatedAt": "2026-12-23T09:53:33.654Z",
+  "createdAt": "2026-12-23T07:43:18.125Z",
+  "id": "gkwuOCen405Y7Gom",
+  "name": "SupportDesk - Webhook API Integration",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "d227d4a4-416f-474a-a806-fdad231bbe8a",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "c7532e13-50dc-4798-a41d-c16df63d530c",
+      "name": "Webhook",
+      "webhookId": "d227d4a4-416f-474a-a806-fdad231bbe8a"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "68c2e97e-8d1f-4fdb-885e-bdb53774e5c6",
+              "name": "ticketId",
+              "value": "={{ $json.body.ticketId }}",
+              "type": "string"
+            },
+            {
+              "id": "c3fa888d-207e-4b7e-8df9-db1f4a9e2cbf",
+              "name": "title",
+              "value": "={{ $json.body.title }}",
+              "type": "string"
+            },
+            {
+              "id": "488d01d0-9718-4b8d-adfa-f20bf69558b7",
+              "name": "priority",
+              "value": "={{ $json.body.priority }}",
+              "type": "string"
+            },
+            {
+              "id": "065ad862-853e-44ee-99b1-cd318c5b9703",
+              "name": "customer",
+              "value": "={{ $json.body.customer }}",
+              "type": "string"
+            },
+            {
+              "id": "c0ef10b4-4367-4dfc-a7c3-6caa00b0bf0f",
+              "name": "status",
+              "value": "={{ $json.body.status }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "d09342ff-3efe-4412-a011-11f62e0273ae",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "cf0693d4-ce71-49f4-a182-05407d5f2f0e",
+              "leftValue": "={{ $json.priority }}",
+              "rightValue": "P1",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "2c542ceb-5053-49d1-ad97-70990d5aca45",
+              "leftValue": "={{ $json.priority }}",
+              "rightValue": "P2",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        704,
+        -128
+      ],
+      "id": "f54896b8-c283-4a89-9c13-0e59a2ba7d3a",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0a5b68da-4951-4f2a-a633-0ea833625b6b",
+              "name": "alertMessage",
+              "value": "={{ \n'\ud83d\udea8 CRITICAL SUPPORT TICKET' + \nString.fromCharCode(10, 10) +\n'Ticket ID: ' + $json.ticketId + String.fromCharCode(10) +\n'Title: ' + $json.title + String.fromCharCode(10) +\n'Priority: ' + $json.priority + String.fromCharCode(10) +\n'Customer: ' + $json.customer + String.fromCharCode(10) +\n'Status: ' + $json.status + String.fromCharCode(10, 10) +\n'Immediate attention required!'\n}}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        928,
+        -208
+      ],
+      "id": "9da8feba-090e-4bc0-af67-712f8e90d134",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.alertMessage }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.3,
+      "position": [
+        1120,
+        -208
+      ],
+      "id": "90faf5bf-ed91-451f-9dae-89f16fee05fc",
+      "name": "Send a text message",
+      "webhookId": "ff3001e5-2f5f-408b-911e-62ea454e45fa",
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_LOCAL_CREDENTIAL_ID",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b4b32f86-3263-441d-812e-1bf0137bae24",
+              "name": "alertMessage",
+              "value": "={{\n'\ud83d\udce9 STANDARD SUPPORT TICKET' +\nString.fromCharCode(10, 10) +\n'Ticket ID: ' + $json.ticketId + String.fromCharCode(10) +\n'Title: ' + $json.title + String.fromCharCode(10) +\n'Priority: ' + $json.priority + String.fromCharCode(10) +\n'Customer: ' + $json.customer + String.fromCharCode(10) +\n'Status: ' + $json.status + String.fromCharCode(10, 10) +\n'For regular support team follow-up.'\n}}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        928,
+        -32
+      ],
+      "id": "e6153640-4e71-45f7-a234-92314cc63a02",
+      "name": "Edit Fields2"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.alertMessage }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.3,
+      "position": [
+        1120,
+        -32
+      ],
+      "id": "43461ed2-ebef-4cfc-8145-bdf60f43b4bb",
+      "name": "Send a text message1",
+      "webhookId": "6e018506-dffe-46a2-92a9-508cf2e46d00",
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_LOCAL_CREDENTIAL_ID",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "d931b198-d2ef-450a-9820-8299ae7e6568",
+              "leftValue": "={{ $json.ticketId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "799ec42e-9d21-4dd7-8611-55e2589b2ced",
+              "leftValue": "={{ $json.title }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "c54ecb59-0bf1-49a6-9984-550fa97eb30a",
+              "leftValue": "={{ ['P1', 'P2', 'P3', 'P4'].includes($json.priority) }}",
+              "rightValue": "=",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        0
+      ],
+      "id": "c6c68429-8ffd-4b7b-a368-46e25fa109f3",
+      "name": "Validate Ticket Payload"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"success\": false,\n  \"error\": \"Invalid ticket payload\",\n  \"message\": \"ticketId, title, or priority is missing or invalid.\"\n}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        704,
+        144
+      ],
+      "id": "02eee466-05e9-4853-969f-7b0080eadc54",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ ({\n  success: true,\n  message: \"Urgent ticket notification sent\",\n  ticketId: $(\"Edit Fields\").item.json.ticketId,\n  priority: $(\"Edit Fields\").item.json.priority\n}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1344,
+        -208
+      ],
+      "id": "b10d9e65-9d12-485b-b011-079a64795af9",
+      "name": "Respond to Webhook1"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ ({\n  success: true,\n  message: \"Standard ticket notification sent\",\n  ticketId: $(\"Edit Fields\").item.json.ticketId,\n  priority: $(\"Edit Fields\").item.json.priority\n}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1344,
+        -32
+      ],
+      "id": "6b4b3a2a-092d-4092-81a9-c7eed033af69",
+      "name": "Respond to Webhook2"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Validate Ticket Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields1": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields2": {
+      "main": [
+        [
+          {
+            "node": "Send a text message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Ticket Payload": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a text message": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a text message1": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "e3faba67-daeb-4a40-82dc-9784f424c08d",
+  "activeVersionId": null,
+  "versionCounter": 129,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

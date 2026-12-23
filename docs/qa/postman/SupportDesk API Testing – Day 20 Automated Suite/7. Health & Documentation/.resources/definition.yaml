@@ -1,0 +1,3 @@
+$kind: collection
+description: Root-level health monitoring, container orchestrator probes, raw OpenAPI JSON specification, and interactive Swagger UI portal. All endpoints are public.
+order: 7000

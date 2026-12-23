@@ -1,0 +1,63 @@
+$kind: http-request
+description: Registers a fresh customer account using dynamically generated runtime email/password and stores JWT claims.
+url: "{{baseUrl}}/api/v1/auth/register"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Jane QA Customer",
+      "email": "{{testEmail}}",
+      "password": "{{testPassword}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: beforeRequest
+    code: |-
+      // Generate unique dynamic email and password so no credentials are hardcoded
+      const ts = Date.now();
+      const uniqueEmail = 'qa.customer.' + ts + '@example.com';
+      const uniquePass = 'QaAuto!' + ts + 'Aa1';
+      pm.environment.set('testEmail', uniqueEmail);
+      pm.environment.set('testPassword', uniquePass);
+      console.log('[QA Setup] Dynamic test customer generated: ' + uniqueEmail);
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      pm.test('Status code is 201 Created', function () {
+          pm.response.to.have.status(201);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON with standard { data, error, meta } envelope', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData).to.have.property('data');
+          pm.expect(jsonData).to.have.property('error');
+          pm.expect(jsonData).to.have.property('meta');
+          pm.expect(jsonData.error).to.be.null;
+      });
+      pm.test('Registered user has CUSTOMER role, valid UUID, and returns non-empty accessToken', function () {
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.data).to.have.property('user');
+          pm.expect(jsonData.data.accessToken).to.be.a('string');
+          pm.expect(jsonData.data.accessToken.length).to.be.above(0);
+          pm.expect(jsonData.data.user.id).to.match(UUID_REGEX);
+          pm.expect(jsonData.data.user.role).to.eql('CUSTOMER');
+          pm.expect(jsonData.data.user.isActive).to.eql(true);
+          pm.expect(jsonData.data.user).to.not.have.property('passwordHash');
+      });
+      const resJson = pm.response.json();
+      if (resJson && resJson.data && resJson.data.accessToken) {
+          pm.environment.set('accessToken', resJson.data.accessToken);
+          pm.environment.set('customerToken', resJson.data.accessToken);
+          pm.environment.set('customerUserId', resJson.data.user.id);
+          pm.environment.set('userId', resJson.data.user.id);
+      }
+    language: text/javascript
+order: 1000

@@ -1,0 +1,23 @@
+$kind: http-request
+description: "Negative test: verifies protected endpoint rejects requests lacking an Authorization Bearer token with 401."
+url: "{{baseUrl}}/api/v1/tickets"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Unauthenticated request rejected with 401 Unauthorized', function () {
+          pm.response.to.have.status(401);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON with UNAUTHORIZED error envelope', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.data).to.be.null;
+          pm.expect(jsonData.error.code).to.eql('UNAUTHORIZED');
+      });
+    language: text/javascript
+order: 7000

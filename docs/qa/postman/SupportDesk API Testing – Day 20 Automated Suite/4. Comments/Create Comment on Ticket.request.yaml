@@ -1,0 +1,50 @@
+$kind: http-request
+description: Creates a public comment on chained {{ticketId}} and stores {{commentId}}.
+url: "{{baseUrl}}/api/v1/tickets/:ticketId/comments"
+method: POST
+headers:
+  Content-Type: application/json
+pathVariables:
+  - key: ticketId
+    value: "{{ticketId}}"
+    description: Parent ticket UUID
+body:
+  type: json
+  content: |-
+    {
+      "body": "Investigating payment gateway logs on server EU-2. Issue confirmed.",
+      "isInternal": false
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{customerToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      pm.test('Status code is 201 Created', function () {
+          pm.response.to.have.status(201);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON and comment matches ticketId, authorId, and schema', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.error).to.be.null;
+          const c = jsonData.data;
+          pm.expect(c.id).to.match(UUID_REGEX);
+          pm.expect(c.ticketId).to.eql(pm.environment.get('ticketId'));
+          pm.expect(c.authorId).to.eql(pm.environment.get('customerUserId'));
+          pm.expect(c.body).to.eql('Investigating payment gateway logs on server EU-2. Issue confirmed.');
+          pm.expect(c.isInternal).to.eql(false);
+          pm.expect(c.author).to.be.an('object');
+          pm.expect(c.author.id).to.eql(pm.environment.get('customerUserId'));
+      });
+      const resJson = pm.response.json();
+      if (resJson && resJson.data && resJson.data.id) {
+          pm.environment.set('commentId', resJson.data.id);
+      }
+    language: text/javascript
+order: 1000

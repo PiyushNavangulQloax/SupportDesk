@@ -1,0 +1,25 @@
+$kind: http-request
+description: "Negative test: verifies malformed ticketId path param in comments route returns 400 VALIDATION_ERROR."
+url: "{{baseUrl}}/api/v1/tickets/bad-ticket-uuid/comments"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{customerToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Malformed ticketId rejected with 400 Bad Request', function () {
+          pm.response.to.have.status(400);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON with VALIDATION_ERROR', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.data).to.be.null;
+          pm.expect(jsonData.error.code).to.eql('VALIDATION_ERROR');
+      });
+    language: text/javascript
+order: 5000

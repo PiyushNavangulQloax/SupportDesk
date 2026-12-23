@@ -11,6 +11,9 @@ import { apiRouter } from "./routes/index.js";
 
 export const app = express();
 
+// Trust 1 reverse-proxy hop (Nginx) so req.ip & rate limiters read the real client IP safely
+app.set("trust proxy", 1);
+
 // Global Security & Perimeter Middleware
 app.use(helmet());
 app.use(cors(corsOptions));

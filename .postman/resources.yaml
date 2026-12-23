@@ -1,0 +1,7 @@
+# Use this workspace to collaborate
+workspace:
+  id: ""
+
+localResources:
+  collections:
+    - ../docs/qa/postman/SupportDesk API Testing – Day 20 Automated Suite

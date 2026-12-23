@@ -1,0 +1,25 @@
+$kind: http-request
+description: |-
+  Liveness probe for orchestrators (Kubernetes / Docker).
+
+  Fast verification that the Express process event loop is active and not deadlocked.
+url: "{{baseUrl}}/health/live"
+method: GET
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Status code is 200 OK", function () {
+          pm.response.to.have.status(200);
+      });
+
+      pm.test("Process is alive and reports uptime", function () {
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.data.status).to.eql("ok");
+          pm.expect(jsonData.data.uptime).to.be.a("number");
+          pm.expect(jsonData.data.timestamp).to.be.a("string");
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () { pm.expect(pm.response.responseTime).to.be.below(2000); });
+    language: text/javascript
+order: 2000

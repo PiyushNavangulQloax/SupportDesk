@@ -1,0 +1,313 @@
+newman
+
+SupportDesk REST API
+
+Iteration 1/2
+
+❏ 1. Health & Documentation
+↳ Health Check
+  GET http://localhost:5001/health [200 OK, 1.14kB, 88ms]
+  ✓  Status code is 200
+  ✓  Health status is ok
+
+↳ OpenAPI Documentation (Swagger UI)
+  GET http://localhost:5001/docs [200 OK, 4.06kB, 3ms]
+  ✓  Status code is 200
+  ✓  Swagger UI HTML rendered
+
+↳ Raw OpenAPI 3.0.3 Specification JSON
+  GET http://localhost:5001/docs/openapi.json [200 OK, 19.46kB, 1ms]
+  ✓  Status code is 200
+  ✓  Valid OpenAPI 3.0.3 schema
+
+❏ 2. Authentication & Perimeter Security
+↳ Register Customer (Jane)
+  POST http://localhost:5001/api/v1/auth/register [409 Conflict, 1.05kB, 36ms]
+  ✓  Status code is 201 or 409 (if exists)
+
+↳ Login Customer (Jane)
+  POST http://localhost:5001/api/v1/auth/login [200 OK, 1.58kB, 256ms]
+  ✓  Status code is 200
+  ✓  Returns valid token and safe user
+
+↳ Register Customer B (Bob - for IDOR Test)
+  POST http://localhost:5001/api/v1/auth/register [409 Conflict, 1.05kB, 4ms]
+  ✓  Status code is 201 or 409 (if exists)
+
+↳ Login Customer B (Bob)
+  POST http://localhost:5001/api/v1/auth/login [200 OK, 1.57kB, 255ms]
+  ✓  Status code is 200
+  ✓  Returns valid Customer B token and user
+
+↳ Login Agent (Priya)
+  POST http://localhost:5001/api/v1/auth/login [200 OK, 1.59kB, 286ms]
+  ✓  Status code is 200
+  ✓  Role is AGENT
+
+↳ Login Admin (Sofia)
+  POST http://localhost:5001/api/v1/auth/login [200 OK, 1.58kB, 266ms]
+  ✓  Status code is 200
+  ✓  Role is ADMIN
+
+↳ 401 Unauthorized (No Token)
+  GET http://localhost:5001/api/v1/tickets [401 Unauthorized, 1.05kB, 2ms]
+  ✓  Status code is 401
+  ✓  Standard error envelope returned
+
+❏ 3. Ticket Operations & Ownership Isolation
+↳ Customer Jane Creates Ticket
+  POST http://localhost:5001/api/v1/tickets [201 Created, 1.5kB, 24ms]
+  ✓  Status code is 201
+  ✓  Ticket created successfully
+
+↳ Customer Bob Creates Ticket (Customer B Ticket)
+  POST http://localhost:5001/api/v1/tickets [201 Created, 1.51kB, 9ms]
+  ✓  Status code is 201
+
+↳ Customer Jane Lists Tickets (Ownership Scoped)
+  GET http://localhost:5001/api/v1/tickets [200 OK, 3.1kB, 15ms]
+  ✓  Status code is 200
+  ✓  Customer Jane NEVER sees Customer Bob ticket
+
+↳ Customer Jane Gets Own Ticket by ID
+  GET http://localhost:5001/api/v1/tickets/56986d5d-d9e0-49dc-ac51-aed8e65ea2ce [200 OK, 1.49kB, 3ms]
+  ✓  Status code is 200
+  ✓  Returns correct ticket
+
+↳ Customer Jane Updates Own Ticket
+  PATCH http://localhost:5001/api/v1/tickets/56986d5d-d9e0-49dc-ac51-aed8e65ea2ce [200 OK, 1.49kB, 8ms]
+  ✓  Status code is 200
+  ✓  Ticket updated
+
+↳ 403 Forbidden (Customer Assigning Ticket)
+  POST http://localhost:5001/api/v1/tickets [403 Forbidden, 1.07kB, 1ms]
+  ✓  Status code is 403 Forbidden
+  ✓  Error code is FORBIDDEN
+
+↳ 404 Anti-Enumeration (Jane Accessing Bob's Ticket)
+  GET http://localhost:5001/api/v1/tickets/5ad023ee-700c-4ceb-bec0-51c435dbdbde [404 Not Found, 1.03kB, 3ms]
+  ✓  Status code is 404 NOT_FOUND (Anti-Enumeration)
+  ✓  Error code is NOT_FOUND
+
+❏ 4. Advanced Querying (Agent / Admin)
+↳ Agent Pagination (page=1, limit=5)
+  GET http://localhost:5001/api/v1/tickets?page=1&limit=5 [200 OK, 3.68kB, 4ms]
+  ✓  Status code is 200
+  ✓  Pagination metadata correct
+
+↳ Agent Filter by Status & Priority (status=OPEN, priority=P2)
+  GET http://localhost:5001/api/v1/tickets?status=OPEN&priority=P2 [200 OK, 9.88kB, 5ms]
+  ✓  Status code is 200
+  ✓  Filtered tickets match status OPEN and priority P2
+
+↳ Agent Substring Search (search=Disconnecting)
+  GET http://localhost:5001/api/v1/tickets?search=Disconnecting [200 OK, 4.71kB, 8ms]
+  ✓  Status code is 200
+  ✓  Search results contain keyword
+
+↳ Agent Allowlisted Dynamic Sorting (sortBy=createdAt, sortOrder=desc)
+  GET http://localhost:5001/api/v1/tickets?sortBy=createdAt&sortOrder=desc [200 OK, 12.29kB, 5ms]
+  ✓  Status code is 200
+
+↳ 400 Bad Request (Invalid Sort Field)
+  GET http://localhost:5001/api/v1/tickets?sortBy=passwordHash [400 Bad Request, 1.18kB, 2ms]
+  ✓  Status code is 400 Bad Request
+  ✓  Error code is VALIDATION_ERROR
+
+❏ 5. Comments API & Visibility Boundaries
+↳ Customer Jane Creates Public Comment
+  POST http://localhost:5001/api/v1/tickets/56986d5d-d9e0-49dc-ac51-aed8e65ea2ce/comments [201 Created, 1.39kB, 7ms]
+  ✓  Status code is 201
+  ✓  Comment is public
+
+↳ 403 Forbidden (Customer Posting Internal Note)
+  POST http://localhost:5001/api/v1/tickets/56986d5d-d9e0-49dc-ac51-aed8e65ea2ce/comments [403 Forbidden, 1.07kB, 3ms]
+  ✓  Status code is 403 Forbidden
+  ✓  Error code is FORBIDDEN
+
+↳ Agent Creates Internal Note
+  POST http://localhost:5001/api/v1/tickets/56986d5d-d9e0-49dc-ac51-aed8e65ea2ce/comments [201 Created, 1.43kB, 6ms]
+  ✓  Status code is 201
+  ✓  Comment is marked internal
+
+↳ Customer Lists Comments (NEVER Sees Internal Comments)
+  GET http://localhost:5001/api/v1/tickets/56986d5d-d9e0-49dc-ac51-aed8e65ea2ce/comments [200 OK, 1.39kB, 4ms]
+  ✓  Status code is 200
+  ✓  Customer receives ONLY public comments
+
+↳ Agent Lists Comments (Sees BOTH Public & Internal)
+  GET http://localhost:5001/api/v1/tickets/56986d5d-d9e0-49dc-ac51-aed8e65ea2ce/comments [200 OK, 1.84kB, 3ms]
+  ✓  Status code is 200
+  ✓  Agent sees both public and internal comments
+
+↳ 404 Anti-Enumeration (Jane Commenting on Bob's Ticket)
+  POST http://localhost:5001/api/v1/tickets/5ad023ee-700c-4ceb-bec0-51c435dbdbde/comments [404 Not Found, 1.03kB, 2ms]
+  ✓  Status code is 404 NOT_FOUND
+  ✓  Error code is NOT_FOUND
+
+Iteration 2/2
+
+❏ 1. Health & Documentation
+↳ Health Check
+  GET http://localhost:5001/health [200 OK, 1.14kB, 2ms]
+  ✓  Status code is 200
+  ✓  Health status is ok
+
+↳ OpenAPI Documentation (Swagger UI)
+  GET http://localhost:5001/docs [200 OK, 4.06kB, 2ms]
+  ✓  Status code is 200
+  ✓  Swagger UI HTML rendered
+
+↳ Raw OpenAPI 3.0.3 Specification JSON
+  GET http://localhost:5001/docs/openapi.json [200 OK, 19.46kB, 1ms]
+  ✓  Status code is 200
+  ✓  Valid OpenAPI 3.0.3 schema
+
+❏ 2. Authentication & Perimeter Security
+↳ Register Customer (Jane)
+  ┌
+  │ `Using "atob" is deprecated. Use "require('atob')" ins
+  │ tead.`
+  └
+  POST http://localhost:5001/api/v1/auth/register [409 Conflict, 1.05kB, 2ms]
+  ✓  Status code is 201 or 409 (if exists)
+
+↳ Login Customer (Jane)
+  POST http://localhost:5001/api/v1/auth/login [200 OK, 1.58kB, 259ms]
+  ✓  Status code is 200
+  ✓  Returns valid token and safe user
+
+↳ Register Customer B (Bob - for IDOR Test)
+  POST http://localhost:5001/api/v1/auth/register [409 Conflict, 1.05kB, 4ms]
+  ✓  Status code is 201 or 409 (if exists)
+
+↳ Login Customer B (Bob)
+  POST http://localhost:5001/api/v1/auth/login [200 OK, 1.57kB, 260ms]
+  ✓  Status code is 200
+  ✓  Returns valid Customer B token and user
+
+↳ Login Agent (Priya)
+  POST http://localhost:5001/api/v1/auth/login [200 OK, 1.59kB, 255ms]
+  ✓  Status code is 200
+  ✓  Role is AGENT
+
+↳ Login Admin (Sofia)
+  POST http://localhost:5001/api/v1/auth/login [200 OK, 1.58kB, 252ms]
+  ✓  Status code is 200
+  ✓  Role is ADMIN
+
+↳ 401 Unauthorized (No Token)
+  GET http://localhost:5001/api/v1/tickets [401 Unauthorized, 1.05kB, 1ms]
+  ✓  Status code is 401
+  ✓  Standard error envelope returned
+
+❏ 3. Ticket Operations & Ownership Isolation
+↳ Customer Jane Creates Ticket
+  POST http://localhost:5001/api/v1/tickets [201 Created, 1.5kB, 10ms]
+  ✓  Status code is 201
+  ✓  Ticket created successfully
+
+↳ Customer Bob Creates Ticket (Customer B Ticket)
+  POST http://localhost:5001/api/v1/tickets [201 Created, 1.51kB, 6ms]
+  ✓  Status code is 201
+
+↳ Customer Jane Lists Tickets (Ownership Scoped)
+  GET http://localhost:5001/api/v1/tickets [200 OK, 3.62kB, 4ms]
+  ✓  Status code is 200
+  ✓  Customer Jane NEVER sees Customer Bob ticket
+
+↳ Customer Jane Gets Own Ticket by ID
+  GET http://localhost:5001/api/v1/tickets/c953a6f9-aa7e-49f5-9d03-da0802c2490e [200 OK, 1.49kB, 3ms]
+  ✓  Status code is 200
+  ✓  Returns correct ticket
+
+↳ Customer Jane Updates Own Ticket
+  PATCH http://localhost:5001/api/v1/tickets/c953a6f9-aa7e-49f5-9d03-da0802c2490e [200 OK, 1.49kB, 8ms]
+  ✓  Status code is 200
+  ✓  Ticket updated
+
+↳ 403 Forbidden (Customer Assigning Ticket)
+  POST http://localhost:5001/api/v1/tickets [403 Forbidden, 1.07kB, 1ms]
+  ✓  Status code is 403 Forbidden
+  ✓  Error code is FORBIDDEN
+
+↳ 404 Anti-Enumeration (Jane Accessing Bob's Ticket)
+  GET http://localhost:5001/api/v1/tickets/6bb9648a-0b3d-433d-a1b2-74b62e7c5515 [404 Not Found, 1.03kB, 3ms]
+  ✓  Status code is 404 NOT_FOUND (Anti-Enumeration)
+  ✓  Error code is NOT_FOUND
+
+❏ 4. Advanced Querying (Agent / Admin)
+↳ Agent Pagination (page=1, limit=5)
+  GET http://localhost:5001/api/v1/tickets?page=1&limit=5 [200 OK, 3.65kB, 3ms]
+  ✓  Status code is 200
+  ✓  Pagination metadata correct
+
+↳ Agent Filter by Status & Priority (status=OPEN, priority=P2)
+  GET http://localhost:5001/api/v1/tickets?status=OPEN&priority=P2 [200 OK, 10.4kB, 5ms]
+  ✓  Status code is 200
+  ✓  Filtered tickets match status OPEN and priority P2
+
+↳ Agent Substring Search (search=Disconnecting)
+  GET http://localhost:5001/api/v1/tickets?search=Disconnecting [200 OK, 5.22kB, 4ms]
+  ✓  Status code is 200
+  ✓  Search results contain keyword
+
+↳ Agent Allowlisted Dynamic Sorting (sortBy=createdAt, sortOrder=desc)
+  GET http://localhost:5001/api/v1/tickets?sortBy=createdAt&sortOrder=desc [200 OK, 12.08kB, 4ms]
+  ✓  Status code is 200
+
+↳ 400 Bad Request (Invalid Sort Field)
+  GET http://localhost:5001/api/v1/tickets?sortBy=passwordHash [400 Bad Request, 1.18kB, 1ms]
+  ✓  Status code is 400 Bad Request
+  ✓  Error code is VALIDATION_ERROR
+
+❏ 5. Comments API & Visibility Boundaries
+↳ Customer Jane Creates Public Comment
+  POST http://localhost:5001/api/v1/tickets/c953a6f9-aa7e-49f5-9d03-da0802c2490e/comments [201 Created, 1.39kB, 5ms]
+  ✓  Status code is 201
+  ✓  Comment is public
+
+↳ 403 Forbidden (Customer Posting Internal Note)
+  POST http://localhost:5001/api/v1/tickets/c953a6f9-aa7e-49f5-9d03-da0802c2490e/comments [403 Forbidden, 1.07kB, 3ms]
+  ✓  Status code is 403 Forbidden
+  ✓  Error code is FORBIDDEN
+
+↳ Agent Creates Internal Note
+  POST http://localhost:5001/api/v1/tickets/c953a6f9-aa7e-49f5-9d03-da0802c2490e/comments [201 Created, 1.43kB, 5ms]
+  ✓  Status code is 201
+  ✓  Comment is marked internal
+
+↳ Customer Lists Comments (NEVER Sees Internal Comments)
+  GET http://localhost:5001/api/v1/tickets/c953a6f9-aa7e-49f5-9d03-da0802c2490e/comments [200 OK, 1.39kB, 3ms]
+  ✓  Status code is 200
+  ✓  Customer receives ONLY public comments
+
+↳ Agent Lists Comments (Sees BOTH Public & Internal)
+  GET http://localhost:5001/api/v1/tickets/c953a6f9-aa7e-49f5-9d03-da0802c2490e/comments [200 OK, 1.84kB, 4ms]
+  ✓  Status code is 200
+  ✓  Agent sees both public and internal comments
+
+↳ 404 Anti-Enumeration (Jane Commenting on Bob's Ticket)
+  POST http://localhost:5001/api/v1/tickets/6bb9648a-0b3d-433d-a1b2-74b62e7c5515/comments [404 Not Found, 1.03kB, 2ms]
+  ✓  Status code is 404 NOT_FOUND
+  ✓  Error code is NOT_FOUND
+
+┌─────────────────────────┬───────────────────┬──────────────────┐
+│                         │          executed │           failed │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│              iterations │                 2 │                0 │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│                requests │                56 │                0 │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│            test-scripts │                56 │                0 │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│      prerequest-scripts │                14 │                0 │
+├─────────────────────────┼───────────────────┼──────────────────┤
+│              assertions │               104 │                0 │
+├─────────────────────────┴───────────────────┴──────────────────┤
+│ total run duration: 2.9s                                       │
+├────────────────────────────────────────────────────────────────┤
+│ total data received: 118kB (approx)                            │
+├────────────────────────────────────────────────────────────────┤
+│ average response time: 43ms [min: 1ms, max: 286ms, s.d.: 89ms] │
+└────────────────────────────────────────────────────────────────┘

@@ -1,0 +1,38 @@
+$kind: http-request
+name: "[Negative] Update Ticket - Customer Status Change Forbidden (403)"
+description: "Negative RBAC test: verifies Customers cannot update ticket status or assigneeId."
+url: "{{baseUrl}}/api/v1/tickets/:id"
+method: PATCH
+headers:
+  Content-Type: application/json
+pathVariables:
+  - key: id
+    value: "{{ticketId}}"
+    description: Ticket UUID
+body:
+  type: json
+  content: |-
+    {
+      "status": "CLOSED"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{customerToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Customer attempting to close ticket rejected with 403 Forbidden', function () {
+          pm.response.to.have.status(403);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON with FORBIDDEN error envelope', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.data).to.be.null;
+          pm.expect(jsonData.error.code).to.eql('FORBIDDEN');
+      });
+    language: text/javascript
+order: 8000

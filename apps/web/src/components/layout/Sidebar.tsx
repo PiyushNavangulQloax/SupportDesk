@@ -1,31 +1,138 @@
 import React from "react";
 import { NavLink } from "react-router-dom";
-import { LifeBuoy, LayoutDashboard, Ticket, X } from "lucide-react";
+import {
+  LifeBuoy,
+  LayoutDashboard,
+  Ticket,
+  Users,
+  X,
+  PlusCircle,
+  User,
+  Inbox,
+  UserCheck,
+  CheckCircle2,
+  BarChart3,
+  History,
+  Settings,
+} from "lucide-react";
 import { cn } from "../../lib/utils";
+import { useAuth } from "../../lib/auth";
 
 export interface SidebarProps {
   isOpen?: boolean;
   onClose?: () => void;
 }
 
+interface NavItem {
+  label: string;
+  to: string;
+  icon: React.ReactNode;
+  badge?: string;
+  exact?: boolean;
+}
+
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
-  const navItems: {
-    label: string;
-    to: string;
-    icon: React.ReactNode;
-    badge?: string;
-  }[] = [
-    {
-      label: "Dashboard",
-      to: "/",
-      icon: <LayoutDashboard className="w-4 h-4" />,
-    },
-    {
-      label: "Tickets",
-      to: "/tickets",
-      icon: <Ticket className="w-4 h-4" />,
-    },
-  ];
+  const { user } = useAuth();
+  const role = user?.role || "CUSTOMER";
+
+  // Build role-tailored navigation items
+  let navItems: NavItem[] = [];
+  let portalTitle = "SupportDesk";
+  let portalSubtitle = "Enterprise Platform";
+
+  if (role === "CUSTOMER") {
+    portalSubtitle = "Customer Support Portal";
+    navItems = [
+      {
+        label: "Dashboard",
+        to: "/",
+        exact: true,
+        icon: <LayoutDashboard className="w-4 h-4" />,
+      },
+      {
+        label: "My Tickets",
+        to: "/tickets",
+        icon: <Ticket className="w-4 h-4" />,
+      },
+      {
+        label: "Create Ticket",
+        to: "/tickets/new",
+        icon: <PlusCircle className="w-4 h-4" />,
+      },
+      {
+        label: "Profile",
+        to: "/profile",
+        icon: <User className="w-4 h-4" />,
+      },
+    ];
+  } else if (role === "AGENT") {
+    portalSubtitle = "Agent Workspace";
+    navItems = [
+      {
+        label: "Dashboard",
+        to: "/",
+        exact: true,
+        icon: <LayoutDashboard className="w-4 h-4" />,
+      },
+      {
+        label: "Ticket Queue",
+        to: "/tickets",
+        exact: true,
+        icon: <Ticket className="w-4 h-4" />,
+      },
+      {
+        label: "My Assigned Tickets",
+        to: "/tickets?queue=assigned",
+        icon: <UserCheck className="w-4 h-4" />,
+      },
+      {
+        label: "Unassigned Tickets",
+        to: "/tickets?queue=unassigned",
+        icon: <Inbox className="w-4 h-4" />,
+      },
+      {
+        label: "Resolved Tickets",
+        to: "/tickets?queue=resolved",
+        icon: <CheckCircle2 className="w-4 h-4" />,
+      },
+    ];
+  } else {
+    // ADMIN
+    portalSubtitle = "Admin Console";
+    navItems = [
+      {
+        label: "Dashboard",
+        to: "/",
+        exact: true,
+        icon: <LayoutDashboard className="w-4 h-4" />,
+      },
+      {
+        label: "All Tickets",
+        to: "/tickets",
+        icon: <Ticket className="w-4 h-4" />,
+      },
+      {
+        label: "User Management",
+        to: "/users",
+        icon: <Users className="w-4 h-4" />,
+      },
+      {
+        label: "Reports & Analytics",
+        to: "/analytics",
+        icon: <BarChart3 className="w-4 h-4" />,
+      },
+      {
+        label: "Activity Logs",
+        to: "/activity-logs",
+        icon: <History className="w-4 h-4" />,
+      },
+      {
+        label: "Settings",
+        to: "/settings",
+        icon: <Settings className="w-4 h-4" />,
+      },
+    ];
+  }
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between bg-gray-900 text-white w-64 p-4">
@@ -38,9 +145,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
             </div>
             <div>
               <h1 className="text-base font-bold tracking-tight text-white leading-none">
-                SupportDesk
+                {portalTitle}
               </h1>
-              <p className="text-[11px] text-gray-400 mt-1">Enterprise Platform</p>
+              <p className="text-[11px] text-brand-300 font-medium mt-1">
+                {portalSubtitle}
+              </p>
             </div>
           </div>
           {onClose && (
@@ -59,9 +168,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
         <nav className="space-y-1">
           {navItems.map((item) => (
             <NavLink
-              key={item.to}
+              key={item.label}
               to={item.to}
-              end={item.to === "/"}
+              end={item.exact}
               onClick={onClose}
               className={({ isActive }) =>
                 cn(
@@ -88,8 +197,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
 
       {/* Footer Info */}
       <div className="px-2 pt-4 border-t border-gray-800 text-xs text-gray-500">
-        <p className="font-medium text-gray-400">SupportDesk Web Client</p>
-        <p className="text-[11px] text-gray-500">Week 3 &bull; Frontend Foundations</p>
+        <p className="font-medium text-gray-400">SupportDesk Workspace</p>
+        <p className="text-[11px] text-gray-500">
+          Role-Based Access &bull; {role}
+        </p>
       </div>
     </div>
   );

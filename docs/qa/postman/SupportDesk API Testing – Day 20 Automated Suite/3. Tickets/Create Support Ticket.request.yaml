@@ -1,0 +1,51 @@
+$kind: http-request
+description: Creates a new support ticket as authenticated customer and stores ticketId for chained workflow.
+url: "{{baseUrl}}/api/v1/tickets"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "title": "Cannot access billing portal after password reset",
+      "description": "Encountering error 403 when attempting to download November invoice PDF.",
+      "priority": "P2",
+      "category": "Billing"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{customerToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      pm.test('Status code is 201 Created', function () {
+          pm.response.to.have.status(201);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON and ticket ID is returned', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.error).to.be.null;
+          pm.expect(jsonData.data).to.be.an('object');
+          pm.expect(jsonData.data.id).to.match(UUID_REGEX);
+      });
+      pm.test('Ticket properties, status, priority, and creator match API contract', function () {
+          const t = pm.response.json().data;
+          pm.expect(t.title).to.eql('Cannot access billing portal after password reset');
+          pm.expect(t.status).to.eql('OPEN');
+          pm.expect(t.priority).to.eql('P2');
+          pm.expect(t.category).to.eql('Billing');
+          pm.expect(t.createdById).to.eql(pm.environment.get('customerUserId'));
+          pm.expect(t.createdAt).to.be.a('string');
+      });
+      const resJson = pm.response.json();
+      if (resJson && resJson.data && resJson.data.id) {
+          pm.environment.set('ticketId', resJson.data.id);
+      }
+    language: text/javascript
+order: 1000

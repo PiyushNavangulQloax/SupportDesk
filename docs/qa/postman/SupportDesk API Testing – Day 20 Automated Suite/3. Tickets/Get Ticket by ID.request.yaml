@@ -1,0 +1,35 @@
+$kind: http-request
+description: Retrieves created ticket using chained {{ticketId}}.
+url: "{{baseUrl}}/api/v1/tickets/:id"
+method: GET
+pathVariables:
+  - key: id
+    value: "{{ticketId}}"
+    description: Ticket UUID
+auth:
+  type: bearer
+  credentials:
+    token: "{{customerToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      pm.test('Status code is 200 OK', function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON and matches chained ticketId', function () {
+          pm.response.to.be.json;
+          const t = pm.response.json().data;
+          pm.expect(t.id).to.match(UUID_REGEX);
+          pm.expect(t.id).to.eql(pm.environment.get('ticketId'));
+          pm.expect(t.title).to.be.a('string');
+          pm.expect(['OPEN', 'IN_PROGRESS', 'WAITING_ON_CUSTOMER', 'RESOLVED', 'CLOSED']).to.include(t.status);
+          pm.expect(['P1', 'P2', 'P3', 'P4']).to.include(t.priority);
+          pm.expect(t.createdBy).to.be.an('object');
+          pm.expect(t.createdBy.id).to.eql(pm.environment.get('customerUserId'));
+      });
+    language: text/javascript
+order: 2000

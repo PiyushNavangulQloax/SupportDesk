@@ -15,18 +15,17 @@ ENV DATABASE_URL="postgresql://placeholder:placeholder@localhost:5432/placeholde
 # Install system utilities needed for native compilation and Prisma engine
 RUN apk add --no-cache openssl libc6-compat
 
-# Install dependencies using lockfile
-COPY package.json package-lock.json ./
+# Install dependencies using lockfile (tsconfig.json must exist so Prisma generates .js ESM imports)
+COPY package.json package-lock.json tsconfig.json ./
 COPY prisma ./prisma/
 COPY prisma.config.ts ./
 RUN npm ci --legacy-peer-deps
 
-# Copy TypeScript source code and build config
-COPY tsconfig.json ./
+# Copy TypeScript source code
 COPY src ./src/
 
-# Compile TypeScript into JavaScript (dist/)
-RUN npm run build
+# Ensure Prisma client uses tsconfig module settings and compile TypeScript into JavaScript (dist/)
+RUN npx prisma generate && npm run build
 
 # Prune development dependencies and ensure prisma CLI is available for runtime migrations
 RUN npm prune --omit=dev --legacy-peer-deps && npm install prisma@7.10.1 tsx@^4.23.15 --save-prod=false --package-lock=false --legacy-peer-deps

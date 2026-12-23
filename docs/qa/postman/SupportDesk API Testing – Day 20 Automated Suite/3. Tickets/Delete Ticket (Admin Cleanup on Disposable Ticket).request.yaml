@@ -1,0 +1,57 @@
+$kind: http-request
+description: Admin-only cleanup test on an unencumbered disposable ticket (tickets with comments cannot be deleted due to foreign-key relation guard).
+url: "{{baseUrl}}/api/v1/tickets/:id"
+method: DELETE
+pathVariables:
+  - key: id
+    value: "{{targetDeleteId}}"
+    description: Disposable Ticket UUID
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+scripts:
+  - type: beforeRequest
+    code: |-
+      // Create a fresh unencumbered disposable ticket so {{ticketId}} stays intact for Comments and AI tests
+      const baseUrl = pm.environment.get('baseUrl') || 'http://localhost:3000';
+      const customerToken = pm.environment.get('customerToken') || pm.environment.get('accessToken');
+      pm.sendRequest({
+          url: baseUrl + '/api/v1/tickets',
+          method: 'POST',
+          header: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ' + customerToken
+          },
+          body: {
+              mode: 'raw',
+              raw: JSON.stringify({
+                  title: 'Disposable ticket for DELETE verification',
+                  description: 'Temporary ticket created in pre-request script to test DELETE cleanup safely.',
+                  priority: 'P3',
+                  category: 'General'
+              })
+          }
+      }, function (err, res) {
+          if (!err && res.code === 201) {
+              pm.variables.set('targetDeleteId', res.json().data.id);
+          }
+      });
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('Disposable ticket successfully deleted (HTTP 200 OK)', function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON confirming deletion', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.error).to.be.null;
+          pm.expect(jsonData.data.deleted).to.eql(true);
+          pm.expect(jsonData.data.id).to.eql(pm.variables.get('targetDeleteId'));
+      });
+    language: text/javascript
+order: 10000

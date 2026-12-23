@@ -6,6 +6,11 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { TicketsPage } from "./pages/TicketsPage";
 import { CreateTicketPage } from "./pages/CreateTicketPage";
 import { TicketDetailPage } from "./pages/TicketDetailPage";
+import { UsersPage } from "./pages/UsersPage";
+import { ProfilePage } from "./pages/ProfilePage";
+import { AnalyticsPage } from "./pages/AnalyticsPage";
+import { ActivityLogsPage } from "./pages/ActivityLogsPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { AppLayout } from "./components/layout/AppLayout";
 import { Loader2 } from "lucide-react";
 
@@ -39,6 +44,17 @@ export const ProtectedRoute: React.FC<{ children?: React.ReactNode }> = ({ child
   return children ? <>{children}</> : <AppLayout />;
 };
 
+/**
+ * Route guard restricting pages strictly to users with ADMIN role.
+ */
+export const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
+  if (user?.role !== "ADMIN") {
+    return <Navigate to="/" replace />;
+  }
+  return <>{children}</>;
+};
+
 export const App: React.FC = () => {
   return (
     <Routes>
@@ -51,6 +67,39 @@ export const App: React.FC = () => {
         <Route path="/tickets" element={<TicketsPage />} />
         <Route path="/tickets/new" element={<CreateTicketPage />} />
         <Route path="/tickets/:ticketId" element={<TicketDetailPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route
+          path="/users"
+          element={
+            <AdminRoute>
+              <UsersPage />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/analytics"
+          element={
+            <AdminRoute>
+              <AnalyticsPage />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/activity-logs"
+          element={
+            <AdminRoute>
+              <ActivityLogsPage />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            <AdminRoute>
+              <SettingsPage />
+            </AdminRoute>
+          }
+        />
       </Route>
 
       {/* Catch-all fallback */}

@@ -28,6 +28,18 @@ export class TicketsController {
     }
   };
 
+  getStats = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError("Authentication required");
+      }
+      const stats = await this.service.getStats(req.user);
+      res.status(200).json(successResponse(stats));
+    } catch (err) {
+      next(err);
+    }
+  };
+
   getTicketById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       if (!req.user) {

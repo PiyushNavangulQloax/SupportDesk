@@ -1,0 +1,5 @@
+$kind: collection
+description: |-
+  Upgraded from Day 19 collection for Day 20 Automated API Testing & Week 4 Review.
+
+  Covers all 23 registered endpoints + positive, negative, RBAC, response-time, schema, and request-chaining test cases across 7 folders.

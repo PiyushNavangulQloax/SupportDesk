@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Search,
   X,
@@ -8,6 +8,10 @@ import {
   Loader2,
   Ticket as TicketIcon,
   RotateCcw,
+  PlusCircle,
+  Inbox,
+  UserCheck,
+  CheckCircle2,
 } from "lucide-react";
 import { useTickets } from "../hooks/useTickets";
 import { StatusBadge } from "./StatusBadge";
@@ -29,6 +33,8 @@ import {
   TableHead,
   TableCell,
 } from "../../../components/ui/Table";
+import { useAuth } from "../../../lib/auth";
+import { cn } from "../../../lib/utils";
 import type {
   Ticket,
   TicketStatus,
@@ -56,6 +62,18 @@ export function formatTicketDate(isoDate: string): string {
 
 export const TicketList: React.FC<TicketListProps> = ({ pageSize = 10 }) => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Safely get authenticated user and role
+  let user: any = null;
+  try {
+    const auth = useAuth();
+    user = auth.user;
+  } catch {
+    // If rendered outside AuthProvider in isolated tests, graceful fallback
+    user = null;
+  }
+  const role = user?.role || "CUSTOMER";
 
   // Filter & Pagination State
   const [page, setPage] = useState<number>(1);
@@ -64,17 +82,40 @@ export const TicketList: React.FC<TicketListProps> = ({ pageSize = 10 }) => {
   const [status, setStatus] = useState<TicketStatus | "">("");
   const [priority, setPriority] = useState<TicketPriority | "">("");
 
+  const queueParam = searchParams.get("queue") || "";
+  const directAssigneeId = searchParams.get("assigneeId") || "";
+
+  // Active queue tab logic
+  let activeQueue = "all";
+  if (queueParam === "assigned") activeQueue = "assigned";
+  else if (queueParam === "unassigned") activeQueue = "unassigned";
+  else if (queueParam === "resolved") activeQueue = "resolved";
+
   // Memoize query params to pass to hook
   const queryParams = useMemo<ListTicketsParams>(() => {
     const params: ListTicketsParams = {
       page,
       limit: pageSize,
     };
-    if (status) params.status = status;
+
+    if (queueParam === "assigned" && user?.id) {
+      params.assigneeId = user.id;
+    } else if (queueParam === "unassigned") {
+      params.assigneeId = "unassigned";
+    } else if (directAssigneeId) {
+      params.assigneeId = directAssigneeId;
+    }
+
+    if (queueParam === "resolved") {
+      params.status = "RESOLVED";
+    } else if (status) {
+      params.status = status;
+    }
+
     if (priority) params.priority = priority;
     if (search) params.search = search;
     return params;
-  }, [page, pageSize, status, priority, search]);
+  }, [page, pageSize, status, priority, search, queueParam, directAssigneeId, user?.id]);
 
   const { data, isLoading, isFetching, isError, error, refetch } =
     useTickets(queryParams);
@@ -87,7 +128,7 @@ export const TicketList: React.FC<TicketListProps> = ({ pageSize = 10 }) => {
     totalPages: 1,
   };
 
-  const hasActiveFilters = Boolean(search || status || priority);
+  const hasActiveFilters = Boolean(search || status || priority || queueParam || directAssigneeId);
 
   // Filter actions — always reset pagination to page 1
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -98,6 +139,10 @@ export const TicketList: React.FC<TicketListProps> = ({ pageSize = 10 }) => {
 
   const handleStatusChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setStatus(e.target.value as TicketStatus | "");
+    if (searchParams.has("queue") && e.target.value !== "RESOLVED") {
+      searchParams.delete("queue");
+      setSearchParams(searchParams);
+    }
     setPage(1);
   };
 
@@ -106,11 +151,25 @@ export const TicketList: React.FC<TicketListProps> = ({ pageSize = 10 }) => {
     setPage(1);
   };
 
+  const handleQueueTabChange = (queue: string) => {
+    const newParams = new URLSearchParams(searchParams);
+    if (queue === "all") {
+      newParams.delete("queue");
+      newParams.delete("assigneeId");
+    } else {
+      newParams.set("queue", queue);
+      newParams.delete("assigneeId");
+    }
+    setSearchParams(newParams);
+    setPage(1);
+  };
+
   const handleClearFilters = () => {
     setSearchInput("");
     setSearch("");
     setStatus("");
     setPriority("");
+    setSearchParams({});
     setPage(1);
   };
 
@@ -133,12 +192,101 @@ export const TicketList: React.FC<TicketListProps> = ({ pageSize = 10 }) => {
 
   return (
     <div className="space-y-4" data-testid="ticket-list-container">
-      {/* 0. Top-Level Heading */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight text-gray-900" data-testid="ticket-list-heading">
-          Tickets
-        </h1>
+      {/* 0. Role-Tailored Top-Level Heading */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1
+            className="text-2xl font-bold tracking-tight text-gray-900"
+            data-testid="ticket-list-heading"
+          >
+            Tickets
+          </h1>
+          <p className="text-sm text-gray-500 mt-0.5">
+            {role === "CUSTOMER"
+              ? "Track, filter and review all inquiries submitted by your account"
+              : role === "AGENT"
+              ? "Triage incoming customer tickets, claim unassigned requests, and manage active queues"
+              : "Company-wide support administration, agent assignment, and resolution oversight"}
+          </p>
+        </div>
+
+        {role === "CUSTOMER" && (
+          <div>
+            <Link to="/tickets/new" data-testid="create-ticket-link">
+              <Button variant="primary" className="flex items-center gap-2">
+                <PlusCircle className="w-4 h-4" />
+                <span>Create Ticket</span>
+              </Button>
+            </Link>
+          </div>
+        )}
       </div>
+
+      {/* Staff Queue Selector Tabs (AGENT & ADMIN) */}
+      {(role === "AGENT" || role === "ADMIN") && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 pb-3" data-testid="queue-tabs">
+          <button
+            type="button"
+            onClick={() => handleQueueTabChange("all")}
+            className={cn(
+              "px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5",
+              activeQueue === "all"
+                ? "bg-brand-600 text-white shadow-sm"
+                : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
+            )}
+            data-testid="queue-tab-all"
+          >
+            <span>All Tickets</span>
+          </button>
+
+          {role === "AGENT" && user?.id && (
+            <button
+              type="button"
+              onClick={() => handleQueueTabChange("assigned")}
+              className={cn(
+                "px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5",
+                activeQueue === "assigned"
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
+              )}
+              data-testid="queue-tab-assigned"
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>My Assigned Tickets</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => handleQueueTabChange("unassigned")}
+            className={cn(
+              "px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5",
+              activeQueue === "unassigned"
+                ? "bg-amber-600 text-white shadow-sm"
+                : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
+            )}
+            data-testid="queue-tab-unassigned"
+          >
+            <Inbox className="w-3.5 h-3.5" />
+            <span>Unassigned Queue</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleQueueTabChange("resolved")}
+            className={cn(
+              "px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5",
+              activeQueue === "resolved"
+                ? "bg-teal-600 text-white shadow-sm"
+                : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
+            )}
+            data-testid="queue-tab-resolved"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Resolved</span>
+          </button>
+        </div>
+      )}
 
       {/* 1. Filter & Search Controls */}
       <Card padding="sm" className="bg-white">
@@ -293,6 +441,15 @@ export const TicketList: React.FC<TicketListProps> = ({ pageSize = 10 }) => {
           isDashed
           className="py-16"
           data-testid="ticket-list-empty"
+          action={
+            role === "CUSTOMER" ? (
+              <Link to="/tickets/new">
+                <Button variant="primary" size="sm">
+                  Create Support Ticket
+                </Button>
+              </Link>
+            ) : undefined
+          }
         />
       )}
 
@@ -325,24 +482,13 @@ export const TicketList: React.FC<TicketListProps> = ({ pageSize = 10 }) => {
           <Table containerClassName="hidden lg:block" data-testid="ticket-table">
             <TableHeader>
               <TableRow>
-                <TableHead className="py-3.5 pl-6 pr-3">
-                  Ticket Details
-                </TableHead>
-                <TableHead>
-                  Status
-                </TableHead>
-                <TableHead>
-                  Priority
-                </TableHead>
-                <TableHead>
-                  Category
-                </TableHead>
-                <TableHead>
-                  Assignee
-                </TableHead>
-                <TableHead>
-                  Created
-                </TableHead>
+                <TableHead className="py-3.5 pl-6 pr-3">Ticket Details</TableHead>
+                {role !== "CUSTOMER" && <TableHead>Requester</TableHead>}
+                <TableHead>Status</TableHead>
+                <TableHead>Priority</TableHead>
+                <TableHead>Category</TableHead>
+                <TableHead>Assignee</TableHead>
+                <TableHead>Created</TableHead>
                 <TableHead className="py-3.5 pl-3 pr-6 text-right">
                   <span className="sr-only">Actions</span>
                 </TableHead>
@@ -373,6 +519,31 @@ export const TicketList: React.FC<TicketListProps> = ({ pageSize = 10 }) => {
                       </p>
                     )}
                   </TableCell>
+
+                  {/* Requester (Staff view) */}
+                  {role !== "CUSTOMER" && (
+                    <TableCell className="whitespace-nowrap">
+                      {ticket.createdBy ? (
+                        <div className="flex items-center gap-2">
+                          <Avatar
+                            name={ticket.createdBy.name || ticket.createdBy.email}
+                            role="CUSTOMER"
+                            size="xs"
+                          />
+                          <span
+                            className="text-xs font-medium text-gray-800 truncate max-w-[120px]"
+                            title={ticket.createdBy.name || ticket.createdBy.email}
+                          >
+                            {ticket.createdBy.name || ticket.createdBy.email}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-gray-400">
+                          {ticket.createdById.slice(0, 8)}...
+                        </span>
+                      )}
+                    </TableCell>
+                  )}
 
                   {/* Status */}
                   <TableCell className="whitespace-nowrap">
@@ -412,7 +583,7 @@ export const TicketList: React.FC<TicketListProps> = ({ pageSize = 10 }) => {
                         </span>
                       </div>
                     ) : (
-                      <span className="text-xs text-gray-400 italic">
+                      <span className="text-xs text-amber-600 font-medium italic">
                         Unassigned
                       </span>
                     )}
@@ -489,7 +660,7 @@ export const TicketList: React.FC<TicketListProps> = ({ pageSize = 10 }) => {
                         </span>
                       </>
                     ) : (
-                      <span className="italic text-gray-400">Unassigned</span>
+                      <span className="italic text-amber-600 font-medium">Unassigned</span>
                     )}
                   </span>
                   <span>{formatTicketDate(ticket.createdAt)}</span>

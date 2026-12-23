@@ -1,0 +1,44 @@
+$kind: http-request
+description: Retrieves comments for chained {{ticketId}}, verifies created {{commentId}} exists, and validates internal-note secrecy.
+url: "{{baseUrl}}/api/v1/tickets/:ticketId/comments"
+method: GET
+pathVariables:
+  - key: ticketId
+    value: "{{ticketId}}"
+    description: Parent ticket UUID
+auth:
+  type: bearer
+  credentials:
+    token: "{{customerToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      pm.test('Status code is 200 OK', function () {
+          pm.response.to.have.status(200);
+      });
+      pm.test('Response time is acceptable (< 2000ms)', function () {
+          pm.expect(pm.response.responseTime).to.be.below(2000);
+      });
+      pm.test('Response is valid JSON containing created {{commentId}} and valid schema', function () {
+          pm.response.to.be.json;
+          const jsonData = pm.response.json();
+          pm.expect(jsonData.error).to.be.null;
+          pm.expect(jsonData.data).to.be.an('array');
+          pm.expect(jsonData.data.length).to.be.above(0);
+          const ids = jsonData.data.map(function (c) { return c.id; });
+          pm.expect(ids).to.include(pm.environment.get('commentId'));
+          jsonData.data.forEach(function (c) {
+              pm.expect(c.id).to.match(UUID_REGEX);
+              pm.expect(c.ticketId).to.eql(pm.environment.get('ticketId'));
+              pm.expect(c.body).to.be.a('string');
+              pm.expect(c.isInternal).to.be.a('boolean');
+          });
+      });
+      pm.test('Internal staff notes are never exposed to Customer', function () {
+          const jsonData = pm.response.json();
+          const internalNotes = jsonData.data.filter(function (c) { return c.isInternal === true; });
+          pm.expect(internalNotes.length).to.eql(0);
+      });
+    language: text/javascript
+order: 2000
