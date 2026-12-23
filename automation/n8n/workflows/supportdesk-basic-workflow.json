@@ -1,0 +1,139 @@
+{
+  "updatedAt": "2026-12-23T07:41:35.986Z",
+  "createdAt": "2026-12-23T07:27:19.283Z",
+  "id": "fq655e2RjE7GfpKo",
+  "name": "SupportDesk - Basic Workflow",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "55ecbf20-a8a9-401a-b788-03e2b51a2477",
+      "name": "When clicking \u2018Execute workflow\u2019"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "739b8bdf-58b2-47c9-aeca-e7f6f14ad5c1",
+              "name": "ticketId",
+              "value": "={{ $json.body?.ticketId || $json.ticketId || 'SD-1001' }}",
+              "type": "string"
+            },
+            {
+              "id": "84be5c74-e0d0-49a6-8d67-9eef004f8272",
+              "name": "title",
+              "value": "={{ $json.body?.title || $json.title || 'Login issue' }}",
+              "type": "string"
+            },
+            {
+              "id": "992cc649-5d5d-429b-b155-118debe96ed8",
+              "name": "priority",
+              "value": "={{ $json.body?.priority || $json.priority || 'P1' }}",
+              "type": "string"
+            },
+            {
+              "id": "8b0c7368-77cd-40b9-8093-65662d39bffa",
+              "name": "customer",
+              "value": "={{ $json.body?.customer || $json.customer || 'Test Customer' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        0
+      ],
+      "id": "d4f6860e-0264-410f-b0e1-54f654d3ee98",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "bdba1054-75a9-4fd2-99c4-07454ba3eddf",
+              "leftValue": "={{ $json.priority }}",
+              "rightValue": "P1",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        0
+      ],
+      "id": "e7df3f4f-5ed3-46a8-9f3a-ee93806e2dd3",
+      "name": "If"
+    }
+  ],
+  "connections": {
+    "When clicking \u2018Execute workflow\u2019": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": {},
+  "versionId": "17a3bd34-dbb5-4a34-a64d-2caa32a984e2",
+  "activeVersionId": null,
+  "versionCounter": 24,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}
