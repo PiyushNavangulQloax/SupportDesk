@@ -294,9 +294,22 @@ docker exec -i supportdesk-db psql -U supportdesk_user -d supportdesk \
   < automation/n8n/sql/verify-daily-digest.sql
 ```
 
-*(Live execution against PostgreSQL is **pending** because Docker Desktop was stopped during Day 26 execution.)*
+**Live Execution Result (2026-12-28 against `supportdesk-db`, `reportTimestamp = 2026-12-28T03:30:00.000Z`) — EXACT MATCH:**
 
-### 7. Automated Offline Test Results
+| KPI | Live PostgreSQL SQL | Live API (`3` pages) + KPI Code Node | Match |
+|---|---|---|---|
+| `totalTickets` | `50` | `50` | ✅ |
+| `open` | `12` | `12` | ✅ |
+| `in_progress` | `10` | `10` | ✅ |
+| `waiting_on_customer` | `8` | `8` | ✅ |
+| `resolved` | `10` | `10` | ✅ |
+| `closed` | `10` | `10` | ✅ |
+| `P1` / `P2` / `P3` / `P4` | `5` / `11` / `24` / `10` | `5` / `11` / `24` / `10` | ✅ |
+| `oldestOpenTicket.id` | `00000002-0000-0000-0000-000000000001` | `00000002-0000-0000-0000-000000000001` | ✅ |
+| `oldestOpenTicket.createdAt` | `2026-11-20T05:13:40.611Z` | `2026-11-20T05:13:40.611Z` | ✅ |
+| `ageHours` / `ageDays` | `910.27` / `37.93` | `910.27` / `37.93` | ✅ |
+
+### 7. Automated & Live Verification Results
 Executed directly against the exact JavaScript Code nodes inside `02-daily-digest.json`:
 
 ```bash
@@ -315,9 +328,8 @@ node automation/n8n/tests/verify-daily-digest.mjs
 | 8 | Missing fields & invalid creation date / unknown status | **PASS** | `unknownStatus=1`, `unknownPriority=2`, invalid date safely ignored |
 
 **Offline Code-Node Suite: 8/8 PASS.**
-**Live Docker/n8n/API/SQL End-to-End Execution: Pending** (Docker Desktop was not running on the host machine during Day 26).
+**Live Docker/API/SQL Verification: PASS** (Docker Desktop `29.8.2` running; all 6 SupportDesk containers healthy; `supportdesk-n8n` reaches `http://host.docker.internal:5001/health`; unauthenticated `GET /api/v1/tickets` returns `401`; 3-page authenticated pagination across 50 tickets matches PostgreSQL SQL 100%; `[SD] 02 Daily digest` imported into `supportdesk-n8n` as ID `IBEeF2FKfBXums1d`, kept inactive).
 
-### 8. Known Limitations & Troubleshooting
-- Docker Desktop must be started before importing `02-daily-digest.json` into `supportdesk-n8n`, executing live API/pagination tests, and running `sql/verify-daily-digest.sql` against `supportdesk-db`.
-- Google Sheets and SMTP integrations are intentionally left in safe fallback mode (CSV / mock HTML) until authorized credentials are provisioned.
-- Keep `02-daily-digest.json` unpublished (`active: false`) until live end-to-end verification in n8n UI completes.
+### 8. Known Limitations & Remaining Manual Steps
+- Open **`[SD] 02 Daily digest`** (`IBEeF2FKfBXums1d`) in the n8n UI (`http://localhost:5678`), select your existing encrypted **Bearer Auth** credential on the `Fetch Tickets Page` node (replacing the `REPLACE_WITH_LOCAL_CREDENTIAL_ID` placeholder), and run one manual canvas execution to confirm green nodes end-to-end before considering activation.
+- Google Sheets and SMTP integrations remain in safe fallback mode (local CSV / mock HTML preview `MOCK_NOT_SENT`) until authorized credentials are provisioned.
