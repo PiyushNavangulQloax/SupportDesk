@@ -237,3 +237,87 @@ Only verified facts are recorded below. Runtime execution logs inside n8n's SQLi
 - **HTTP `429` on `/api/v1/auth/login`**: Login rate limit (5 attempts / 15 minutes per IP) was hit. Wait 15 minutes and reuse the saved Bearer token credential.
 - **Webhook test URL returns `404`**: Click **Execute workflow** in n8n before calling `/webhook-test/<path>`, or activate the workflow to use `/webhook/<path>`.
 - **Non-blocking startup deprecation notices**: n8n `3.7.4` logs deprecations for `WEBHOOK_URL` (use `N8N_WEBHOOK_URL`) and internal task runner mode (use external task runners in production). Python 3 is not installed in the image (only affects internal Python task runners).
+
+
+---
+
+## Day 26 — `[SD] 02 Daily digest` (Automated Daily Ticket Digest)
+
+### 1. Day 26 Objective
+Automatically fetch all SupportDesk tickets via authenticated paginated API requests every morning at **09:00 `Asia/Kolkata`**, compute accurate operational KPIs, guard against duplicate runs, generate a report (local CSV fallback ready for Google Sheets), and produce a formatted HTML email digest (mock preview fallback ready for SMTP).
+
+### 2. Workflow File & Architecture
+- Exported sanitized workflow: [`02-daily-digest.json`](./02-daily-digest.json) (`"active": false`, 19 nodes)
+- Flow:
+  1. `Schedule Trigger` (`0 9 * * *`, `Asia/Kolkata`)
+  2. `Init Digest Run` (generates `runId`, `reportTimestamp`, `reportDate`, `apiBaseUrl`, `page=1`, `limit=100`, `maxPages=50`)
+  3. `Fetch Tickets Page` (`GET {{ $json.apiBaseUrl }}/tickets?page={{ $json.page }}&limit={{ $json.limit }}&sortBy=createdAt&sortOrder=asc`, `httpBearerAuth` placeholder, `onError: stopWorkflow`)
+  4. `Validate API Response` → false branch calls `Fail: Invalid API Response` (`Stop and Error`)
+  5. `Pagination Collector` (accumulates pages, deduplicates across shifting pages, enforces `maxPages` loop guard, verifies completeness)
+  6. `If More Pages` → loops back to `Fetch Tickets Page` until `page >= totalPages`
+  7. `If Empty Dataset` → bypasses Split Out/Filter/Aggregate cleanly when `total === 0` so zero counts are returned without failure
+  8. `Split Out Tickets` → `Filter Valid Tickets` (non-empty string `id`) → `Aggregate Tickets`
+  9. `Calculate KPIs & Build Digest` (single commented JavaScript `Code` node)
+  10. `Duplicate Run Check` → `If Duplicate Run` → `Skip Duplicate Run` (`noOp`)
+  11. `Prepare Local CSV Row` (14 columns) → `Convert to CSV (Sheets Fallback)`
+  12. `Mock Email Digest Output` (`deliveryStatus: "MOCK_NOT_SENT"`, recipient `test-digest@supportdesk.example`)
+  13. `Record Completed Run ID` (marks `runId` processed **only after** report preparation succeeds; bounded history of 100 run IDs)
+
+### 3. API Endpoint, Authentication & Pagination
+- **Base URL from n8n container**: `http://host.docker.internal:5001/api/v1`
+- **Endpoint**: `GET /api/v1/tickets` (returns `{ data: Ticket[], error: null, meta: { pagination: { page, limit, total, totalPages } } }`)
+- **Authentication**: n8n **Bearer Auth** credential (`SupportDesk Agent JWT`, placeholder ID in export — never commit real tokens). Use an `AGENT` or `ADMIN` JWT so all tickets are visible.
+- **Error Handling**: `onError: "stopWorkflow"` fails loudly on HTTP `401`, `403`, `404`, `429`, and `500` so no partial report or false success email is ever generated.
+- **Pagination**: Starts at `page=1`, `limit=100` (API max allowed by `listTicketsQuerySchema`). Continues until `currentPage >= totalPages`, guards against infinite loops at `maxPages=50`, and throws if `total > 0` yet `0` tickets were collected.
+
+### 4. KPI Definitions & Actual Prisma Schema
+Actual PostgreSQL table (`apps/api/prisma/schema.prisma`):
+- Table: `tickets` (`@@map("tickets")`)
+- Columns: `id` (UUID), `status` (`ticket_status` enum), `priority` (`ticket_priority` enum), `"createdAt"` (`timestamptz`, **camelCase**)
+- Status values in DB vs API JSON:
+  - DB: `'open'`, `'in_progress'`, `'waiting_on_customer'`, `'resolved'`, `'closed'`
+  - API JSON: `OPEN`, `IN_PROGRESS`, `WAITING_ON_CUSTOMER`, `RESOLVED`, `CLOSED`
+  - The Code node normalizes status with `.trim().toLowerCase()`.
+- **Oldest Open Ticket**: Evaluates **only** tickets with normalized status `'open'` and a finite parseable `createdAt`. Returns `{ id, createdAt, ageHours, ageDays }` relative to `reportTimestamp`, or `null` when no open tickets exist.
+- **Note on `WAITING_ON_CUSTOMER`**: `statusCounts` and the HTML email explicitly include `waiting_on_customer`. The 14-column CSV matches the required Day 26 sheet spec (`Open`, `In Progress`, `Resolved`, `Closed`), so `Total Tickets` may exceed the sum of those 4 columns when `WAITING_ON_CUSTOMER` tickets exist.
+
+### 5. Google Sheets & Email Status (Fallback Mode)
+- **Google Sheets**: OAuth/service-account credentials are **not configured** in this environment. The workflow uses a **local CSV fallback** (`Prepare Local CSV Row` + `Convert to CSV (Sheets Fallback)`). Sample output: [`reports/sample-daily-digest.csv`](./reports/sample-daily-digest.csv).
+  - To enable live Google Sheets later, replace `Convert to CSV (Sheets Fallback)` with a **Google Sheets → Append Row** node targeting a sheet with the 14 columns (`Run ID`, `Report Date`, `Timestamp`, `Total Tickets`, `Open`, `In Progress`, `Resolved`, `Closed`, `P1`, `P2`, `P3`, `P4`, `Oldest Ticket ID`, `Oldest Ticket Age`), keeping `Duplicate Run Check` upstream.
+- **Email**: SMTP credentials are **not configured** in this environment. The workflow generates a **mock HTML email preview** (`deliveryStatus: "MOCK_NOT_SENT"`). Sample output: [`reports/sample-daily-digest-email.html`](./reports/sample-daily-digest-email.html). No emails were delivered.
+
+### 6. Independent SQL Verification Queries
+Full script: [`sql/verify-daily-digest.sql`](./sql/verify-daily-digest.sql)
+
+```bash
+docker exec -i supportdesk-db psql -U supportdesk_user -d supportdesk \
+  < automation/n8n/sql/verify-daily-digest.sql
+```
+
+*(Live execution against PostgreSQL is **pending** because Docker Desktop was stopped during Day 26 execution.)*
+
+### 7. Automated Offline Test Results
+Executed directly against the exact JavaScript Code nodes inside `02-daily-digest.json`:
+
+```bash
+node automation/n8n/tests/verify-daily-digest.mjs
+```
+
+| # | Scenario | Result | Evidence |
+|---|---|---|---|
+| 1 | Normal mixed dataset (incl. `WAITING_ON_CUSTOMER`) | **PASS** | `total=6`, `open=2`, `in_progress=1`, `waiting_on_customer=1`, `resolved=1`, `closed=1`, `oldestOpen=T-001 (72h / 3d)` |
+| 2 | Empty dataset | **PASS** | `total=0`, all counts `0`, `oldestOpen=null`, empty-state HTML rendered |
+| 3 | No open tickets | **PASS** | `total=3`, `open=0`, `oldestOpen=null` |
+| 4 | Multiple API pages (3 pages + cross-page dedupe) | **PASS** | Collected 5 unique tickets (`A..E`), transient buffer cleared |
+| 5 | Pagination infinite-loop guard | **PASS** | Threw explicit error at page `51` (`> maxPages 50`) |
+| 6 | API response validation / failure guard (`401`/`500`) | **PASS** | `httpNode.onError=stopWorkflow`, validates `data`, `error === null`, pagination metadata |
+| 7 | Duplicate `runId` check & record-after-write | **PASS** | First run `isDuplicate=false`, recorded after success, retry `isDuplicate=true` |
+| 8 | Missing fields & invalid creation date / unknown status | **PASS** | `unknownStatus=1`, `unknownPriority=2`, invalid date safely ignored |
+
+**Offline Code-Node Suite: 8/8 PASS.**
+**Live Docker/n8n/API/SQL End-to-End Execution: Pending** (Docker Desktop was not running on the host machine during Day 26).
+
+### 8. Known Limitations & Troubleshooting
+- Docker Desktop must be started before importing `02-daily-digest.json` into `supportdesk-n8n`, executing live API/pagination tests, and running `sql/verify-daily-digest.sql` against `supportdesk-db`.
+- Google Sheets and SMTP integrations are intentionally left in safe fallback mode (CSV / mock HTML) until authorized credentials are provisioned.
+- Keep `02-daily-digest.json` unpublished (`active: false`) until live end-to-end verification in n8n UI completes.

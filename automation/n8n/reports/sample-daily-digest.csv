@@ -1,0 +1,2 @@
+Run ID,Report Date,Timestamp,Total Tickets,Open,In Progress,Resolved,Closed,P1,P2,P3,P4,Oldest Ticket ID,Oldest Ticket Age
+sd-digest-2026-12-28-test01,2026-12-28,2026-12-28T09:00:00+05:30,6,2,1,1,1,1,2,2,1,T-001,72
