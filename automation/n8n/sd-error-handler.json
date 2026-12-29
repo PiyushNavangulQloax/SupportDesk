@@ -1,0 +1,57 @@
+{
+  "id": "sdErrorHdrD27001",
+  "name": "[SD] Error Handler",
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "sd-err-01-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// [SD] Error Handler — Sanitize execution failure details before routing to [SD] Notify.\n// Never exposes JWTs, passwords, API keys, emails, or full customer payloads.\n\nfunction sanitize(raw) {\n  if (typeof raw !== 'string') return 'Unknown workflow error';\n  return raw\n    .replace(/Bearer\\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')\n    .replace(/eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]+/g, '[JWT_REDACTED]')\n    .replace(/\\b\\d{8,12}:[A-Za-z0-9_-]{30,}\\b/g, '[BOT_TOKEN_REDACTED]')\n    .replace(/(password|secret|token|api[_-]?key)\\s*[:=]\\s*\\S+/gi, '$1=[REDACTED]')\n    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/g, '[EMAIL_REDACTED]')\n    .slice(0, 500);\n}\n\nconst input = $input.first()?.json || {};\nconst workflowName = input.workflow?.name || 'Unknown Workflow';\nconst executionId = String(input.execution?.id || 'unknown');\nconst nodeName = input.execution?.lastNodeExecuted || input.trigger?.error?.node?.name || 'Unknown Node';\nconst rawMsg = input.execution?.error?.message || input.trigger?.error?.message || 'Workflow execution failed';\nconst errorMessage = sanitize(rawMsg);\nconst timestamp = new Date().toISOString();\n\nconst message = [\n  'SupportDesk n8n Workflow Failure',\n  `Workflow: ${workflowName}`,\n  `Execution ID: ${executionId}`,\n  `Node: ${nodeName}`,\n  `Error: ${errorMessage}`,\n  `Timestamp: ${timestamp}`,\n].join('\\n');\n\nreturn [{\n  json: {\n    recipient: 'error-test-channel',\n    notificationType: 'WORKFLOW_ERROR',\n    sourceWorkflow: workflowName,\n    ticketId: null,\n    message,\n    executionId,\n    nodeName,\n    errorMessage,\n    timestamp,\n  },\n}];"
+      },
+      "id": "sd-err-02-sanitize",
+      "name": "Format Sanitized Error Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "sdNotifyWfD27001",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "sd-err-03-notify",
+      "name": "Call [SD] Notify",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [480, 0]
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [[{ "node": "Format Sanitized Error Alert", "type": "main", "index": 0 }]]
+    },
+    "Format Sanitized Error Alert": {
+      "main": [[{ "node": "Call [SD] Notify", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "tags": []
+}

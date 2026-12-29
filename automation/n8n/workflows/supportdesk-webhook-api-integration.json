@@ -311,6 +311,136 @@
       ],
       "id": "6b4b3a2a-092d-4092-81a9-c7eed033af69",
       "name": "Respond to Webhook2"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d25-u-rec",
+              "name": "recipient",
+              "value": "telegram-test-chat",
+              "type": "string"
+            },
+            {
+              "id": "d25-u-type",
+              "name": "notificationType",
+              "value": "NEW_TICKET_URGENT",
+              "type": "string"
+            },
+            {
+              "id": "d25-u-src",
+              "name": "sourceWorkflow",
+              "value": "SupportDesk - Webhook API Integration",
+              "type": "string"
+            },
+            {
+              "id": "d25-u-tid",
+              "name": "ticketId",
+              "value": "={{ $json.ticketId }}",
+              "type": "string"
+            },
+            {
+              "id": "d25-u-msg",
+              "name": "message",
+              "value": "={{ $json.alertMessage }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sd-d25-node-notify-urgent-prep",
+      "name": "Prepare Urgent [SD] Notify",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1120,
+        -340
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "sdNotifyWfD27001",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "sd-d25-node-notify-urgent",
+      "name": "Call [SD] Notify (Urgent)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1344,
+        -340
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d25-s-rec",
+              "name": "recipient",
+              "value": "telegram-test-chat",
+              "type": "string"
+            },
+            {
+              "id": "d25-s-type",
+              "name": "notificationType",
+              "value": "NEW_TICKET_STANDARD",
+              "type": "string"
+            },
+            {
+              "id": "d25-s-src",
+              "name": "sourceWorkflow",
+              "value": "SupportDesk - Webhook API Integration",
+              "type": "string"
+            },
+            {
+              "id": "d25-s-tid",
+              "name": "ticketId",
+              "value": "={{ $json.ticketId }}",
+              "type": "string"
+            },
+            {
+              "id": "d25-s-msg",
+              "name": "message",
+              "value": "={{ $json.alertMessage }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sd-d25-node-notify-std-prep",
+      "name": "Prepare Standard [SD] Notify",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1120,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "sdNotifyWfD27001",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "sd-d25-node-notify-std",
+      "name": "Call [SD] Notify (Standard)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1344,
+        120
+      ]
     }
   ],
   "connections": {
@@ -361,6 +491,11 @@
             "node": "Send a text message",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Prepare Urgent [SD] Notify",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -370,6 +505,11 @@
         [
           {
             "node": "Send a text message1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare Standard [SD] Notify",
             "type": "main",
             "index": 0
           }
@@ -415,11 +555,34 @@
           }
         ]
       ]
+    },
+    "Prepare Urgent [SD] Notify": {
+      "main": [
+        [
+          {
+            "node": "Call [SD] Notify (Urgent)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Standard [SD] Notify": {
+      "main": [
+        [
+          {
+            "node": "Call [SD] Notify (Standard)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
     "executionOrder": "v1",
-    "binaryMode": "separate"
+    "binaryMode": "separate",
+    "errorWorkflow": "sdErrorHdrD27001"
   },
   "staticData": null,
   "meta": {

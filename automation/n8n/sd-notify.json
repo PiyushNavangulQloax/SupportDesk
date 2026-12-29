@@ -1,0 +1,39 @@
+{
+  "id": "sdNotifyWfD27001",
+  "name": "[SD] Notify",
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "sd-notify-01-trigger",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// [SD] Notify — Input validation, secret redaction & safe test-channel delivery.\n// Never accepts arbitrary unapproved recipients or exposes tokens/PII.\n\nconst APPROVED_RECIPIENTS = new Set([\n  'lead-test-destination',\n  'team-test-channel',\n  'error-test-channel',\n  'digest-test-channel',\n  'telegram-test-chat',\n]);\n\nconst ALLOWED_TYPES = new Set([\n  'NEW_TICKET_URGENT',\n  'NEW_TICKET_STANDARD',\n  'DAILY_DIGEST',\n  'SLA_ESCALATION_P1',\n  'SLA_ESCALATION_P2',\n  'WORKFLOW_ERROR',\n]);\n\nfunction sanitizeText(raw) {\n  if (typeof raw !== 'string') return '';\n  return raw\n    .replace(/Bearer\\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')\n    .replace(/eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]+/g, '[JWT_REDACTED]')\n    .replace(/\\b\\d{8,12}:[A-Za-z0-9_-]{30,}\\b/g, '[BOT_TOKEN_REDACTED]')\n    .replace(/(password|secret|token|api[_-]?key)\\s*[:=]\\s*\\S+/gi, '$1=[REDACTED]')\n    .trim();\n}\n\nconst input = $input.first()?.json || {};\nconst recipient = typeof input.recipient === 'string' ? input.recipient.trim() : '';\nconst notificationType = typeof input.notificationType === 'string' ? input.notificationType.trim() : '';\nconst message = sanitizeText(input.message);\nconst sourceWorkflow = typeof input.sourceWorkflow === 'string' ? input.sourceWorkflow.trim() : '';\nconst ticketId = typeof input.ticketId === 'string' && input.ticketId.trim() ? input.ticketId.trim() : null;\nconst idempotencyKey = typeof input.idempotencyKey === 'string' && input.idempotencyKey.trim() ? input.idempotencyKey.trim() : null;\nconst timestamp = new Date().toISOString();\n\nconst errors = [];\nif (!recipient) errors.push('recipient is required');\nelse if (!APPROVED_RECIPIENTS.has(recipient)) errors.push(`recipient '${recipient}' is not in approved test allowlist`);\nif (!notificationType) errors.push('notificationType is required');\nelse if (!ALLOWED_TYPES.has(notificationType)) errors.push(`notificationType '${notificationType}' is not allowed`);\nif (!message) errors.push('message is required');\nif (!sourceWorkflow) errors.push('sourceWorkflow is required');\n\nif (errors.length > 0) {\n  return [{\n    json: {\n      success: false,\n      deliveryStatus: 'REJECTED_INVALID_INPUT',\n      recipient,\n      notificationType,\n      sourceWorkflow,\n      ticketId,\n      idempotencyKey,\n      timestamp,\n      error: errors.join('; '),\n    },\n  }];\n}\n\n// Safe local mock delivery (no paid cloud/SMTP/unapproved destination calls).\n// Replace this block with Telegram/SMTP node once authorized credentials are configured.\nreturn [{\n  json: {\n    success: true,\n    deliveryStatus: 'MOCK_SENT_TEST_CHANNEL',\n    recipient,\n    notificationType,\n    sourceWorkflow,\n    ticketId,\n    idempotencyKey,\n    message,\n    timestamp,\n    error: null,\n  },\n}];"
+      },
+      "id": "sd-notify-02-validate-send",
+      "name": "Validate & Dispatch Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [260, 0]
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [[{ "node": "Validate & Dispatch Notification", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "tags": []
+}
