@@ -18,7 +18,10 @@
       "name": "Schedule Trigger",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [0, 0]
+      "position": [
+        0,
+        0
+      ]
     },
     {
       "parameters": {
@@ -80,7 +83,10 @@
       "name": "Init Digest Run",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
-      "position": [220, 0]
+      "position": [
+        220,
+        0
+      ]
     },
     {
       "parameters": {
@@ -96,7 +102,10 @@
       "name": "Fetch Tickets Page",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
-      "position": [460, 0],
+      "position": [
+        460,
+        0
+      ],
       "onError": "stopWorkflow",
       "retryOnFail": false,
       "credentials": {
@@ -155,7 +164,10 @@
       "name": "Validate API Response",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
-      "position": [700, 0]
+      "position": [
+        700,
+        0
+      ]
     },
     {
       "parameters": {
@@ -165,7 +177,10 @@
       "name": "Fail: Invalid API Response",
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
-      "position": [940, 220]
+      "position": [
+        940,
+        220
+      ]
     },
     {
       "parameters": {
@@ -175,7 +190,10 @@
       "name": "Pagination Collector",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [940, -40]
+      "position": [
+        940,
+        -40
+      ]
     },
     {
       "parameters": {
@@ -206,7 +224,10 @@
       "name": "If More Pages",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
-      "position": [1180, -40]
+      "position": [
+        1180,
+        -40
+      ]
     },
     {
       "parameters": {
@@ -237,7 +258,10 @@
       "name": "If Empty Dataset",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
-      "position": [1420, -40]
+      "position": [
+        1420,
+        -40
+      ]
     },
     {
       "parameters": {
@@ -248,7 +272,10 @@
       "name": "Split Out Tickets",
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1,
-      "position": [1660, 80]
+      "position": [
+        1660,
+        80
+      ]
     },
     {
       "parameters": {
@@ -279,7 +306,10 @@
       "name": "Filter Valid Tickets",
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.2,
-      "position": [1880, 80]
+      "position": [
+        1880,
+        80
+      ]
     },
     {
       "parameters": {
@@ -291,17 +321,23 @@
       "name": "Aggregate Tickets",
       "type": "n8n-nodes-base.aggregate",
       "typeVersion": 1,
-      "position": [2100, 80]
+      "position": [
+        2100,
+        80
+      ]
     },
     {
       "parameters": {
-        "jsCode": "// SupportDesk Day 26 — Daily Digest KPI Calculation & Formatting\n// Handles empty datasets, missing fields, invalid dates, and WAITING_ON_CUSTOMER.\n\nconst init = $('Init Digest Run').first().json;\nconst input = $input.first()?.json || {};\nconst tickets = Array.isArray(input.tickets) ? input.tickets : [];\n\nconst reportTimestamp = init.reportTimestamp || new Date().toISOString();\nconst reportDate = init.reportDate || reportTimestamp.slice(0, 10);\nconst reportMs = Date.parse(reportTimestamp);\nconst timezone = init.timezone || 'Asia/Kolkata';\nconst runId = init.runId || `sd-digest-${reportDate}-manual`;\n\n// Initialize consistent zeroed counters matching Prisma TicketStatus & TicketPriority enums.\nconst statusCounts = {\n  open: 0,\n  in_progress: 0,\n  waiting_on_customer: 0,\n  resolved: 0,\n  closed: 0,\n};\nconst priorityCounts = {\n  P1: 0,\n  P2: 0,\n  P3: 0,\n  P4: 0,\n};\n\nlet unknownStatusCount = 0;\nlet unknownPriorityCount = 0;\nlet oldestOpenTicket = null;\nlet oldestOpenMs = Infinity;\n\nfor (const ticket of tickets) {\n  if (!ticket || typeof ticket.id !== 'string' || ticket.id.trim() === '') {\n    continue;\n  }\n\n  // Normalize status because Prisma API JSON returns UPPERCASE (e.g., OPEN)\n  // while PostgreSQL stores mapped lowercase enum values (e.g., 'open').\n  const rawStatus = typeof ticket.status === 'string' ? ticket.status.trim().toLowerCase() : '';\n  if (Object.prototype.hasOwnProperty.call(statusCounts, rawStatus)) {\n    statusCounts[rawStatus] += 1;\n  } else {\n    unknownStatusCount += 1;\n  }\n\n  // Normalize priority (P1-P4) without inventing missing values.\n  const rawPriority = typeof ticket.priority === 'string' ? ticket.priority.trim().toUpperCase() : '';\n  if (Object.prototype.hasOwnProperty.call(priorityCounts, rawPriority)) {\n    priorityCounts[rawPriority] += 1;\n  } else {\n    unknownPriorityCount += 1;\n  }\n\n  // Oldest open ticket: ONLY status === 'open' with a valid parseable createdAt.\n  if (rawStatus === 'open' && typeof ticket.createdAt === 'string' && ticket.createdAt.trim() !== '') {\n    const createdMs = Date.parse(ticket.createdAt);\n    if (Number.isFinite(createdMs) && createdMs < oldestOpenMs) {\n      oldestOpenMs = createdMs;\n      const ageHours = Number.isFinite(reportMs)\n        ? Number(((reportMs - createdMs) / 3600000).toFixed(2))\n        : null;\n      const ageDays = ageHours !== null ? Number((ageHours / 24).toFixed(2)) : null;\n\n      oldestOpenTicket = {\n        id: ticket.id,\n        createdAt: new Date(createdMs).toISOString(),\n        ageHours,\n        ageDays,\n      };\n    }\n  }\n}\n\nconst totalTickets = tickets.length;\nconst emailSubject = `[SupportDesk] Daily Ticket Digest — ${reportDate}`;\n\nconst oldestOpenHtml = oldestOpenTicket\n  ? `<table style=\"border-collapse:collapse;width:100%;margin-top:8px;\">\n      <tr><th style=\"text-align:left;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Ticket ID</th><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">${oldestOpenTicket.id}</td></tr>\n      <tr><th style=\"text-align:left;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Created At</th><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">${oldestOpenTicket.createdAt}</td></tr>\n      <tr><th style=\"text-align:left;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Age (Hours)</th><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">${oldestOpenTicket.ageHours}</td></tr>\n      <tr><th style=\"text-align:left;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Age (Days)</th><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">${oldestOpenTicket.ageDays}</td></tr>\n    </table>`\n  : `<p style=\"padding:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:6px;\">No open tickets require attention right now.</p>`;\n\nconst emailHtml = `<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"UTF-8\" /><title>${emailSubject}</title></head>\n<body style=\"font-family:Arial,sans-serif;color:#1f2937;max-width:640px;margin:0 auto;padding:20px;\">\n  <h2 style=\"margin:0 0 6px 0;color:#111827;\">SupportDesk Daily Ticket Digest</h2>\n  <p style=\"margin:0 0 16px 0;font-size:13px;color:#6b7280;\">Report Date: <strong>${reportDate}</strong> | Generated: ${reportTimestamp} (${timezone}) | Run ID: <code>${runId}</code></p>\n  <div style=\"padding:12px 16px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;margin-bottom:16px;\">\n    <strong>Total Tickets:</strong> ${totalTickets}\n  </div>\n  <h3 style=\"margin:16px 0 6px 0;\">Status Distribution</h3>\n  <table style=\"border-collapse:collapse;width:100%;\">\n    <thead><tr><th style=\"text-align:left;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Status</th><th style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Count</th></tr></thead>\n    <tbody>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">Open</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${statusCounts.open}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">In Progress</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${statusCounts.in_progress}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">Waiting on Customer</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${statusCounts.waiting_on_customer}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">Resolved</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${statusCounts.resolved}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">Closed</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${statusCounts.closed}</td></tr>\n    </tbody>\n  </table>\n  <h3 style=\"margin:16px 0 6px 0;\">Priority Distribution</h3>\n  <table style=\"border-collapse:collapse;width:100%;\">\n    <thead><tr><th style=\"text-align:left;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Priority</th><th style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Count</th></tr></thead>\n    <tbody>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">P1</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${priorityCounts.P1}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">P2</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${priorityCounts.P2}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">P3</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${priorityCounts.P3}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">P4</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${priorityCounts.P4}</td></tr>\n    </tbody>\n  </table>\n  <h3 style=\"margin:16px 0 6px 0;\">Oldest Open Ticket</h3>\n  ${oldestOpenHtml}\n  <p style=\"margin-top:20px;font-size:11px;color:#9ca3af;\">MOCK EMAIL PREVIEW — Not delivered via SMTP. Generated by [SD] 02 Daily digest.</p>\n</body>\n</html>`;\n\nreturn [\n  {\n    json: {\n      runId,\n      reportDate,\n      reportTimestamp,\n      timezone,\n      totalTickets,\n      statusCounts,\n      priorityCounts,\n      unknownStatusCount,\n      unknownPriorityCount,\n      oldestOpenTicket,\n      emailSubject,\n      emailHtml,\n    },\n  },\n];"
+        "jsCode": "// SupportDesk Day 26 \u2014 Daily Digest KPI Calculation & Formatting\n// Handles empty datasets, missing fields, invalid dates, and WAITING_ON_CUSTOMER.\n\nconst init = $('Init Digest Run').first().json;\nconst input = $input.first()?.json || {};\nconst tickets = Array.isArray(input.tickets) ? input.tickets : [];\n\nconst reportTimestamp = init.reportTimestamp || new Date().toISOString();\nconst reportDate = init.reportDate || reportTimestamp.slice(0, 10);\nconst reportMs = Date.parse(reportTimestamp);\nconst timezone = init.timezone || 'Asia/Kolkata';\nconst runId = init.runId || `sd-digest-${reportDate}-manual`;\n\n// Initialize consistent zeroed counters matching Prisma TicketStatus & TicketPriority enums.\nconst statusCounts = {\n  open: 0,\n  in_progress: 0,\n  waiting_on_customer: 0,\n  resolved: 0,\n  closed: 0,\n};\nconst priorityCounts = {\n  P1: 0,\n  P2: 0,\n  P3: 0,\n  P4: 0,\n};\n\nlet unknownStatusCount = 0;\nlet unknownPriorityCount = 0;\nlet oldestOpenTicket = null;\nlet oldestOpenMs = Infinity;\n\nfor (const ticket of tickets) {\n  if (!ticket || typeof ticket.id !== 'string' || ticket.id.trim() === '') {\n    continue;\n  }\n\n  // Normalize status because Prisma API JSON returns UPPERCASE (e.g., OPEN)\n  // while PostgreSQL stores mapped lowercase enum values (e.g., 'open').\n  const rawStatus = typeof ticket.status === 'string' ? ticket.status.trim().toLowerCase() : '';\n  if (Object.prototype.hasOwnProperty.call(statusCounts, rawStatus)) {\n    statusCounts[rawStatus] += 1;\n  } else {\n    unknownStatusCount += 1;\n  }\n\n  // Normalize priority (P1-P4) without inventing missing values.\n  const rawPriority = typeof ticket.priority === 'string' ? ticket.priority.trim().toUpperCase() : '';\n  if (Object.prototype.hasOwnProperty.call(priorityCounts, rawPriority)) {\n    priorityCounts[rawPriority] += 1;\n  } else {\n    unknownPriorityCount += 1;\n  }\n\n  // Oldest open ticket: ONLY status === 'open' with a valid parseable createdAt.\n  if (rawStatus === 'open' && typeof ticket.createdAt === 'string' && ticket.createdAt.trim() !== '') {\n    const createdMs = Date.parse(ticket.createdAt);\n    if (Number.isFinite(createdMs) && createdMs < oldestOpenMs) {\n      oldestOpenMs = createdMs;\n      const ageHours = Number.isFinite(reportMs)\n        ? Number(((reportMs - createdMs) / 3600000).toFixed(2))\n        : null;\n      const ageDays = ageHours !== null ? Number((ageHours / 24).toFixed(2)) : null;\n\n      oldestOpenTicket = {\n        id: ticket.id,\n        createdAt: new Date(createdMs).toISOString(),\n        ageHours,\n        ageDays,\n      };\n    }\n  }\n}\n\nconst totalTickets = tickets.length;\nconst emailSubject = `[SupportDesk] Daily Ticket Digest \u2014 ${reportDate}`;\n\nconst oldestOpenHtml = oldestOpenTicket\n  ? `<table style=\"border-collapse:collapse;width:100%;margin-top:8px;\">\n      <tr><th style=\"text-align:left;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Ticket ID</th><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">${oldestOpenTicket.id}</td></tr>\n      <tr><th style=\"text-align:left;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Created At</th><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">${oldestOpenTicket.createdAt}</td></tr>\n      <tr><th style=\"text-align:left;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Age (Hours)</th><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">${oldestOpenTicket.ageHours}</td></tr>\n      <tr><th style=\"text-align:left;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Age (Days)</th><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">${oldestOpenTicket.ageDays}</td></tr>\n    </table>`\n  : `<p style=\"padding:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:6px;\">No open tickets require attention right now.</p>`;\n\nconst emailHtml = `<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"UTF-8\" /><title>${emailSubject}</title></head>\n<body style=\"font-family:Arial,sans-serif;color:#1f2937;max-width:640px;margin:0 auto;padding:20px;\">\n  <h2 style=\"margin:0 0 6px 0;color:#111827;\">SupportDesk Daily Ticket Digest</h2>\n  <p style=\"margin:0 0 16px 0;font-size:13px;color:#6b7280;\">Report Date: <strong>${reportDate}</strong> | Generated: ${reportTimestamp} (${timezone}) | Run ID: <code>${runId}</code></p>\n  <div style=\"padding:12px 16px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;margin-bottom:16px;\">\n    <strong>Total Tickets:</strong> ${totalTickets}\n  </div>\n  <h3 style=\"margin:16px 0 6px 0;\">Status Distribution</h3>\n  <table style=\"border-collapse:collapse;width:100%;\">\n    <thead><tr><th style=\"text-align:left;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Status</th><th style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Count</th></tr></thead>\n    <tbody>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">Open</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${statusCounts.open}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">In Progress</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${statusCounts.in_progress}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">Waiting on Customer</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${statusCounts.waiting_on_customer}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">Resolved</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${statusCounts.resolved}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">Closed</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${statusCounts.closed}</td></tr>\n    </tbody>\n  </table>\n  <h3 style=\"margin:16px 0 6px 0;\">Priority Distribution</h3>\n  <table style=\"border-collapse:collapse;width:100%;\">\n    <thead><tr><th style=\"text-align:left;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Priority</th><th style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;background:#f9fafb;\">Count</th></tr></thead>\n    <tbody>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">P1</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${priorityCounts.P1}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">P2</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${priorityCounts.P2}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">P3</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${priorityCounts.P3}</td></tr>\n      <tr><td style=\"padding:6px 10px;border:1px solid #e5e7eb;\">P4</td><td style=\"text-align:right;padding:6px 10px;border:1px solid #e5e7eb;\">${priorityCounts.P4}</td></tr>\n    </tbody>\n  </table>\n  <h3 style=\"margin:16px 0 6px 0;\">Oldest Open Ticket</h3>\n  ${oldestOpenHtml}\n  <p style=\"margin-top:20px;font-size:11px;color:#9ca3af;\">MOCK EMAIL PREVIEW \u2014 Not delivered via SMTP. Generated by [SD] 02 Daily digest.</p>\n</body>\n</html>`;\n\nreturn [\n  {\n    json: {\n      runId,\n      reportDate,\n      reportTimestamp,\n      timezone,\n      totalTickets,\n      statusCounts,\n      priorityCounts,\n      unknownStatusCount,\n      unknownPriorityCount,\n      oldestOpenTicket,\n      emailSubject,\n      emailHtml,\n    },\n  },\n];"
       },
       "id": "sd-d26-node-12-kpis",
       "name": "Calculate KPIs & Build Digest",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [2340, -40]
+      "position": [
+        2340,
+        -40
+      ]
     },
     {
       "parameters": {
@@ -311,7 +347,10 @@
       "name": "Duplicate Run Check",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [2580, -40]
+      "position": [
+        2580,
+        -40
+      ]
     },
     {
       "parameters": {
@@ -342,7 +381,10 @@
       "name": "If Duplicate Run",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
-      "position": [2800, -40]
+      "position": [
+        2800,
+        -40
+      ]
     },
     {
       "parameters": {},
@@ -350,26 +392,99 @@
       "name": "Skip Duplicate Run",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
-      "position": [3040, -180]
+      "position": [
+        3040,
+        -180
+      ]
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
-            { "id": "csv-run-id", "name": "Run ID", "value": "={{ $json.runId }}", "type": "string" },
-            { "id": "csv-date", "name": "Report Date", "value": "={{ $json.reportDate }}", "type": "string" },
-            { "id": "csv-ts", "name": "Timestamp", "value": "={{ $json.reportTimestamp }}", "type": "string" },
-            { "id": "csv-total", "name": "Total Tickets", "value": "={{ $json.totalTickets }}", "type": "number" },
-            { "id": "csv-open", "name": "Open", "value": "={{ $json.statusCounts.open }}", "type": "number" },
-            { "id": "csv-inprog", "name": "In Progress", "value": "={{ $json.statusCounts.in_progress }}", "type": "number" },
-            { "id": "csv-resolved", "name": "Resolved", "value": "={{ $json.statusCounts.resolved }}", "type": "number" },
-            { "id": "csv-closed", "name": "Closed", "value": "={{ $json.statusCounts.closed }}", "type": "number" },
-            { "id": "csv-p1", "name": "P1", "value": "={{ $json.priorityCounts.P1 }}", "type": "number" },
-            { "id": "csv-p2", "name": "P2", "value": "={{ $json.priorityCounts.P2 }}", "type": "number" },
-            { "id": "csv-p3", "name": "P3", "value": "={{ $json.priorityCounts.P3 }}", "type": "number" },
-            { "id": "csv-p4", "name": "P4", "value": "={{ $json.priorityCounts.P4 }}", "type": "number" },
-            { "id": "csv-oldest-id", "name": "Oldest Ticket ID", "value": "={{ $json.oldestOpenTicket ? $json.oldestOpenTicket.id : '' }}", "type": "string" },
-            { "id": "csv-oldest-age", "name": "Oldest Ticket Age", "value": "={{ $json.oldestOpenTicket ? $json.oldestOpenTicket.ageHours : '' }}", "type": "string" }
+            {
+              "id": "csv-run-id",
+              "name": "Run ID",
+              "value": "={{ $json.runId }}",
+              "type": "string"
+            },
+            {
+              "id": "csv-date",
+              "name": "Report Date",
+              "value": "={{ $json.reportDate }}",
+              "type": "string"
+            },
+            {
+              "id": "csv-ts",
+              "name": "Timestamp",
+              "value": "={{ $json.reportTimestamp }}",
+              "type": "string"
+            },
+            {
+              "id": "csv-total",
+              "name": "Total Tickets",
+              "value": "={{ $json.totalTickets }}",
+              "type": "number"
+            },
+            {
+              "id": "csv-open",
+              "name": "Open",
+              "value": "={{ $json.statusCounts.open }}",
+              "type": "number"
+            },
+            {
+              "id": "csv-inprog",
+              "name": "In Progress",
+              "value": "={{ $json.statusCounts.in_progress }}",
+              "type": "number"
+            },
+            {
+              "id": "csv-resolved",
+              "name": "Resolved",
+              "value": "={{ $json.statusCounts.resolved }}",
+              "type": "number"
+            },
+            {
+              "id": "csv-closed",
+              "name": "Closed",
+              "value": "={{ $json.statusCounts.closed }}",
+              "type": "number"
+            },
+            {
+              "id": "csv-p1",
+              "name": "P1",
+              "value": "={{ $json.priorityCounts.P1 }}",
+              "type": "number"
+            },
+            {
+              "id": "csv-p2",
+              "name": "P2",
+              "value": "={{ $json.priorityCounts.P2 }}",
+              "type": "number"
+            },
+            {
+              "id": "csv-p3",
+              "name": "P3",
+              "value": "={{ $json.priorityCounts.P3 }}",
+              "type": "number"
+            },
+            {
+              "id": "csv-p4",
+              "name": "P4",
+              "value": "={{ $json.priorityCounts.P4 }}",
+              "type": "number"
+            },
+            {
+              "id": "csv-oldest-id",
+              "name": "Oldest Ticket ID",
+              "value": "={{ $json.oldestOpenTicket ? $json.oldestOpenTicket.id : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "csv-oldest-age",
+              "name": "Oldest Ticket Age",
+              "value": "={{ $json.oldestOpenTicket ? $json.oldestOpenTicket.ageHours : '' }}",
+              "type": "string"
+            }
           ]
         },
         "options": {}
@@ -378,7 +493,10 @@
       "name": "Prepare Local CSV Row",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
-      "position": [3040, 40]
+      "position": [
+        3040,
+        40
+      ]
     },
     {
       "parameters": {
@@ -391,16 +509,39 @@
       "name": "Convert to CSV (Sheets Fallback)",
       "type": "n8n-nodes-base.convertToFile",
       "typeVersion": 1.1,
-      "position": [3280, 40]
+      "position": [
+        3280,
+        40
+      ]
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
-            { "id": "mail-status", "name": "deliveryStatus", "value": "MOCK_NOT_SENT", "type": "string" },
-            { "id": "mail-to", "name": "recipient", "value": "test-digest@supportdesk.example", "type": "string" },
-            { "id": "mail-subject", "name": "subject", "value": "={{ $('Calculate KPIs & Build Digest').first().json.emailSubject }}", "type": "string" },
-            { "id": "mail-html", "name": "html", "value": "={{ $('Calculate KPIs & Build Digest').first().json.emailHtml }}", "type": "string" }
+            {
+              "id": "mail-status",
+              "name": "deliveryStatus",
+              "value": "MOCK_NOT_SENT",
+              "type": "string"
+            },
+            {
+              "id": "mail-to",
+              "name": "recipient",
+              "value": "test-digest@supportdesk.example",
+              "type": "string"
+            },
+            {
+              "id": "mail-subject",
+              "name": "subject",
+              "value": "={{ $('Calculate KPIs & Build Digest').first().json.emailSubject }}",
+              "type": "string"
+            },
+            {
+              "id": "mail-html",
+              "name": "html",
+              "value": "={{ $('Calculate KPIs & Build Digest').first().json.emailHtml }}",
+              "type": "string"
+            }
           ]
         },
         "options": {}
@@ -409,7 +550,10 @@
       "name": "Mock Email Digest Output",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
-      "position": [3520, 40]
+      "position": [
+        3520,
+        40
+      ]
     },
     {
       "parameters": {
@@ -419,75 +563,304 @@
       "name": "Record Completed Run ID",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [3760, 40]
+      "position": [
+        3760,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d26-n-rec",
+              "name": "recipient",
+              "value": "digest-test-channel",
+              "type": "string"
+            },
+            {
+              "id": "d26-n-type",
+              "name": "notificationType",
+              "value": "DAILY_DIGEST",
+              "type": "string"
+            },
+            {
+              "id": "d26-n-src",
+              "name": "sourceWorkflow",
+              "value": "[SD] 02 Daily digest",
+              "type": "string"
+            },
+            {
+              "id": "d26-n-msg",
+              "name": "message",
+              "value": "={{ $('Calculate KPIs & Build Digest').first().json.emailSubject + ' | Total=' + $('Calculate KPIs & Build Digest').first().json.totalTickets }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sd-d26-node-20-notify-payload",
+      "name": "Prepare [SD] Notify Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3520,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "sdNotifyWfD27001",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "sd-d26-node-21-call-notify",
+      "name": "Call [SD] Notify",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3760,
+        220
+      ]
     }
   ],
   "connections": {
     "Schedule Trigger": {
-      "main": [[{ "node": "Init Digest Run", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Init Digest Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Init Digest Run": {
-      "main": [[{ "node": "Fetch Tickets Page", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Fetch Tickets Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Fetch Tickets Page": {
-      "main": [[{ "node": "Validate API Response", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Validate API Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Validate API Response": {
       "main": [
-        [{ "node": "Pagination Collector", "type": "main", "index": 0 }],
-        [{ "node": "Fail: Invalid API Response", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Pagination Collector",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail: Invalid API Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Pagination Collector": {
-      "main": [[{ "node": "If More Pages", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "If More Pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "If More Pages": {
       "main": [
-        [{ "node": "Fetch Tickets Page", "type": "main", "index": 0 }],
-        [{ "node": "If Empty Dataset", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Fetch Tickets Page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If Empty Dataset",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "If Empty Dataset": {
       "main": [
-        [{ "node": "Calculate KPIs & Build Digest", "type": "main", "index": 0 }],
-        [{ "node": "Split Out Tickets", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Calculate KPIs & Build Digest",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Split Out Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Split Out Tickets": {
-      "main": [[{ "node": "Filter Valid Tickets", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Filter Valid Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Filter Valid Tickets": {
-      "main": [[{ "node": "Aggregate Tickets", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Aggregate Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Aggregate Tickets": {
-      "main": [[{ "node": "Calculate KPIs & Build Digest", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Calculate KPIs & Build Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Calculate KPIs & Build Digest": {
-      "main": [[{ "node": "Duplicate Run Check", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Duplicate Run Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Duplicate Run Check": {
-      "main": [[{ "node": "If Duplicate Run", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "If Duplicate Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "If Duplicate Run": {
       "main": [
-        [{ "node": "Skip Duplicate Run", "type": "main", "index": 0 }],
-        [{ "node": "Prepare Local CSV Row", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Skip Duplicate Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Local CSV Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Prepare Local CSV Row": {
-      "main": [[{ "node": "Convert to CSV (Sheets Fallback)", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Convert to CSV (Sheets Fallback)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Convert to CSV (Sheets Fallback)": {
-      "main": [[{ "node": "Mock Email Digest Output", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Mock Email Digest Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Mock Email Digest Output": {
-      "main": [[{ "node": "Record Completed Run ID", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Prepare [SD] Notify Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare [SD] Notify Payload": {
+      "main": [
+        [
+          {
+            "node": "Call [SD] Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call [SD] Notify": {
+      "main": [
+        [
+          {
+            "node": "Record Completed Run ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
     "executionOrder": "v1",
     "timezone": "Asia/Kolkata",
-    "binaryMode": "separate"
+    "binaryMode": "separate",
+    "errorWorkflow": "sdErrorHdrD27001"
   },
   "staticData": null,
   "pinData": {},

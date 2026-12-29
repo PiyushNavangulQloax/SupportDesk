@@ -333,3 +333,76 @@ node automation/n8n/tests/verify-daily-digest.mjs
 ### 8. Known Limitations & Remaining Manual Steps
 - Open **`[SD] 02 Daily digest`** (`IBEeF2FKfBXums1d`) in the n8n UI (`http://localhost:5678`), select your existing encrypted **Bearer Auth** credential on the `Fetch Tickets Page` node (replacing the `REPLACE_WITH_LOCAL_CREDENTIAL_ID` placeholder), and run one manual canvas execution to confirm green nodes end-to-end before considering activation.
 - Google Sheets and SMTP integrations remain in safe fallback mode (local CSV / mock HTML preview `MOCK_NOT_SENT`) until authorized credentials are provisioned.
+
+
+---
+
+## Day 27 — n8n Reliability & Automated SLA Escalation
+
+### 1. Day 27 Objectives
+Implement automated, idempotent, retry-safe SLA escalation and centralized error handling across all three SupportDesk n8n workflows using free local n8n Community Edition (`3.7.4`).
+
+### 2. Workflows Created / Updated (all `"active": false` until approved)
+
+| Workflow | ID | File | Purpose |
+|---|---|---|---|
+| **`[SD] 03 SLA escalation`** | `sdSlaEscalD27001` | [`03-sla-escalation.json`](./03-sla-escalation.json) | Runs every 15 min (`*/15 * * * *`, `Asia/Kolkata`). Detects unresolved, unassigned, overdue tickets; routes `P1` → `lead-test-destination` and `P2` → `team-test-channel` via **Switch** node; calls `[SD] Notify`; posts internal `escalated` comment (`isInternal: true`). |
+| **`[SD] Notify`** | `sdNotifyWfD27001` | [`sd-notify.json`](./sd-notify.json) | Reusable sub-workflow validating `recipient` (strict approved test allowlist), `notificationType`, `message`, `sourceWorkflow`, optional `ticketId`. Redacts secrets before mock dispatch. |
+| **`[SD] Error Handler`** | `sdErrorHdrD27001` | [`sd-error-handler.json`](./sd-error-handler.json) | `Error Trigger` workflow wired as `settings.errorWorkflow` on Workflows 1, 2, and 3. Sanitizes tokens/emails/passwords and dispatches via `[SD] Notify` (`error-test-channel`). |
+| **`SupportDesk - Webhook API Integration`** *(updated)* | `gkwuOCen405Y7Gom` | [`workflows/supportdesk-webhook-api-integration.json`](./workflows/supportdesk-webhook-api-integration.json) | Wired to call `[SD] Notify` on both urgent & standard paths and linked to `[SD] Error Handler`. |
+| **`[SD] 02 Daily digest`** *(updated)* | `IBEeF2FKfBXums1d` | [`02-daily-digest.json`](./02-daily-digest.json) | Wired to call `[SD] Notify` (`digest-test-channel`) before `Record Completed Run ID` and linked to `[SD] Error Handler`. |
+
+### 3. SLA Policy & Deadline Calculation
+- **Primary source**: Reuses actual `ticket.slaDueAt` whenever present (`slaSource: "TICKET_SLA_DUE_AT"`).
+- **Test-only fallback** (documented, does **not** alter production business rules — seeded tickets currently have `slaDueAt = NULL`):
+  - `P1`: `createdAt + 2h`
+  - `P2`: `createdAt + 8h`
+  - `P3`: `createdAt + 24h`
+  - `P4`: `createdAt + 72h`
+  - Marked explicitly as `slaSource: "TEST_POLICY_FALLBACK"`.
+- **Eligibility**: Unresolved (`status` not in `resolved`/`closed`) **AND** unassigned (`assigneeId == null`) **AND** overdue (`deadline < reportTimestamp`).
+- **Priority routing (`Switch` node)**: `P1` → `lead-test-destination`, `P2` → `team-test-channel`, `P3`/`P4`/other → skipped.
+- **Privacy**: Notifications emit only `ticketId`, `priority`, `slaDeadline`, `overdueDuration`, and `escalationReason` — zero customer names, emails, or ticket descriptions.
+
+### 4. Durable PostgreSQL Idempotency
+SQL migration: [`sql/day27-escalation-events.sql`](./sql/day27-escalation-events.sql) (applied to `supportdesk-db`).
+
+- Table: `escalation_events`
+- Logical unique key: **`UNIQUE (ticket_id, escalation_event_type)`** + `UNIQUE (idempotency_key)`
+- Atomic claim pattern:
+  ```sql
+  INSERT INTO escalation_events (...) VALUES (...)
+  ON CONFLICT (ticket_id, escalation_event_type) DO NOTHING
+  RETURNING *;
+  ```
+- Tracks **`notification_status`** (`PENDING`, `SENT`, `FAILED`, `AMBIGUOUS`) independently from **`comment_status`** (`PENDING`, `CREATED`, `FAILED`, `SKIPPED`), with partial index `idx_escalation_events_pending_comment` to retry failed internal comments **without** resending notifications.
+- **Delivery guarantee limitation**: Uses at-least-once / ambiguous-delivery semantics (if a network timeout occurs after the provider accepts a notification but before the response returns, the status should be recorded as `AMBIGUOUS`). It does **not** claim mathematically guaranteed exactly-once delivery.
+
+### 5. Retry & Error Handling Policy
+- **Bounded retries**: `retryOnFail: true`, `maxTries: 3`, `waitBetweenTries: 2000` (2s) on `Fetch Tickets Page` and `Post Internal Escalated Comment`.
+- **Fail fast**: `onError: "stopWorkflow"` on `Fetch Tickets Page` so `401`/`403`/`400`/`422`/malformed responses trigger `[SD] Error Handler` cleanly without generating false escalations or partial state.
+- **No customer replies**: Escalation comments strictly set `isInternal: true`.
+
+### 6. Day 27 Test Matrix Results (`RUN_DB_TESTS=1 node automation/n8n/tests/verify-day27-sla.mjs`)
+
+| ID | Test Scenario | Result | Evidence |
+|---|---|---|---|
+| T1 | Overdue unassigned P1 | **PASS** | Routes to `lead-test-destination`, `overdue=180m`, zero PII |
+| T2 | Overdue unassigned P2 | **PASS** | Routes to `team-test-channel`, `overdue=120m`, `TEST_POLICY_FALLBACK` |
+| T3 | Non-overdue ticket | **PASS** | `candidates=0` |
+| T4 | Assigned ticket | **PASS** | `candidates=0` |
+| T5 | Resolved & closed tickets | **PASS** | `candidates=0` |
+| T6 | Unapproved recipient rejection | **PASS** | `[SD] Notify` returns `REJECTED_INVALID_INPUT` |
+| T7 | Retry policy & internal comment | **PASS** | `maxTries=3`, `onError=stopWorkflow`, `isInternal: true` |
+| T8 | WF1–WF3 integration check | **PASS** | All 3 wired to `sdNotifyWfD27001` & `sdErrorHdrD27001` |
+| T9 | Error Handler secret redaction | **PASS** | Bearer JWT, password, token, and email redacted |
+| T10 | Live PostgreSQL atomic idempotency | **PASS** | Atomic claim succeeded once, duplicate blocked (`INSERT 0 0`), comment-only retry verified, test row cleaned up |
+
+**Day 27 Suite: 10/10 PASS.**  
+**Day 26 Regression (`verify-daily-digest.mjs`): 8/8 PASS.**  
+**Live 51-ticket API SLA evaluation**: `overdueUnassigned=11` (`P1: 2`, `P2: 4`, `P3: 4`, `P4: 1`) — matches PostgreSQL `GROUP BY` query 100%.
+
+### 7. Known Limitations
+- `[SD] Notify` currently runs in safe local mock mode (`MOCK_SENT_TEST_CHANNEL`) because live SMTP / Google Sheets credentials are not provisioned.
+- All workflows remain `"active": false` until final scheduling approval and manual local credential linking (`SupportDesk Agent JWT` on `03-sla-escalation.json` in the n8n UI).
+- Live n8n canvas `Error Trigger` firing requires activating the workflow or triggering via n8n UI (workflows intentionally kept inactive here).

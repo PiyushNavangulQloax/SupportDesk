@@ -1,0 +1,221 @@
+{
+  "id": "sdSlaEscalD27001",
+  "name": "[SD] 03 SLA escalation",
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 * * * *"
+            }
+          ]
+        }
+      },
+      "id": "sd-sla-01-schedule",
+      "name": "Schedule Trigger (Every 15m)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "sla-init-ts", "name": "reportTimestamp", "value": "={{ $now.setZone('Asia/Kolkata').toISO() }}", "type": "string" },
+            { "id": "sla-init-base", "name": "apiBaseUrl", "value": "http://host.docker.internal:5001/api/v1", "type": "string" },
+            { "id": "sla-init-page", "name": "page", "value": 1, "type": "number" },
+            { "id": "sla-init-limit", "name": "limit", "value": 100, "type": "number" },
+            { "id": "sla-init-max-pages", "name": "maxPages", "value": 50, "type": "number" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sd-sla-02-init",
+      "name": "Init SLA Check",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.apiBaseUrl }}/tickets?page={{ $json.page }}&limit={{ $json.limit }}&sortBy=createdAt&sortOrder=asc",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "sd-sla-03-http",
+      "name": "Fetch Tickets Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [440, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "stopWorkflow",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "REPLACE_WITH_LOCAL_CREDENTIAL_ID",
+          "name": "SupportDesk Agent JWT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Bounded retry classification & SLA eligibility evaluation.\n// Policy (TEST-ONLY fallback when ticket.slaDueAt is null; does NOT change production rules):\n//   P1: 2h, P2: 8h, P3: 24h, P4: 72h after createdAt.\n// Escalation eligibility: unresolved (not resolved/closed) AND unassigned AND overdue.\n// Priority routing: P1 -> lead-test-destination, P2 -> team-test-channel, P3/P4 -> skip.\n// Privacy: NEVER include customer name, email, or ticket description/body in notifications.\n\nconst TEST_SLA_HOURS = { P1: 2, P2: 8, P3: 24, P4: 72 };\nconst init = $('Init SLA Check').first().json;\nconst payload = $input.first()?.json || {};\nconst tickets = Array.isArray(payload.data) ? payload.data : [];\nconst reportMs = Date.parse(init.reportTimestamp || new Date().toISOString());\n\nif (payload.error !== null && payload.error !== undefined) {\n  throw new Error('SupportDesk API returned an error envelope during SLA check.');\n}\n\nconst candidates = [];\nfor (const t of tickets) {\n  if (!t || typeof t.id !== 'string' || !t.id.trim()) continue;\n  const status = typeof t.status === 'string' ? t.status.trim().toLowerCase() : '';\n  const priority = typeof t.priority === 'string' ? t.priority.trim().toUpperCase() : '';\n\n  // Filter out resolved, closed, and assigned tickets.\n  if (status === 'resolved' || status === 'closed') continue;\n  if (t.assigneeId !== null && t.assigneeId !== undefined && String(t.assigneeId).trim() !== '') continue;\n\n  // Determine SLA deadline (reuse ticket.slaDueAt when present; test-only fallback otherwise).\n  let deadlineMs = NaN;\n  let slaSource = 'TICKET_SLA_DUE_AT';\n  if (typeof t.slaDueAt === 'string' && t.slaDueAt.trim() !== '') {\n    deadlineMs = Date.parse(t.slaDueAt);\n  } else if (typeof t.createdAt === 'string' && t.createdAt.trim() !== '' && TEST_SLA_HOURS[priority]) {\n    const createdMs = Date.parse(t.createdAt);\n    if (Number.isFinite(createdMs)) {\n      deadlineMs = createdMs + TEST_SLA_HOURS[priority] * 3600000;\n      slaSource = 'TEST_POLICY_FALLBACK';\n    }\n  }\n  if (!Number.isFinite(deadlineMs)) continue;\n\n  // Filter out non-overdue tickets.\n  if (deadlineMs >= reportMs) continue;\n\n  const overdueMinutes = Math.floor((reportMs - deadlineMs) / 60000);\n  const overdueHours = (overdueMinutes / 60).toFixed(2);\n  const escalationEventType = `SLA_OVERDUE_${priority}`;\n  const idempotencyKey = `${t.id}:${escalationEventType}`;\n  const intendedRecipient = priority === 'P1' ? 'lead-test-destination' : priority === 'P2' ? 'team-test-channel' : null;\n\n  candidates.push({\n    json: {\n      ticketId: t.id,\n      priority,\n      status,\n      slaDeadline: new Date(deadlineMs).toISOString(),\n      slaSource,\n      overdueMinutes,\n      overdueDuration: `${overdueHours}h (${overdueMinutes}m)`,\n      escalationEventType,\n      idempotencyKey,\n      intendedRecipient,\n      escalationReason: `Ticket unassigned, status=${status}, overdue by ${overdueHours}h past SLA deadline (${slaSource}).`,\n      recipient: intendedRecipient,\n      notificationType: priority === 'P1' ? 'SLA_ESCALATION_P1' : priority === 'P2' ? 'SLA_ESCALATION_P2' : 'SKIP',\n      sourceWorkflow: '[SD] 03 SLA escalation',\n      message: [\n        `SLA ESCALATION (${priority})`,\n        `Ticket ID: ${t.id}`,\n        `Priority: ${priority}`,\n        `SLA Deadline: ${new Date(deadlineMs).toISOString()} (${slaSource})`,\n        `Overdue Duration: ${overdueHours}h (${overdueMinutes}m)`,\n        `Reason: Unassigned overdue ${status} ticket`,\n      ].join('\\n'),\n    },\n  });\n}\n\nreturn candidates;"
+      },
+      "id": "sd-sla-04-evaluate",
+      "name": "Filter Overdue Unassigned & Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 0]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.priority }}", "rightValue": "P1", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "P1_Lead"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "conditions": [
+                  { "leftValue": "={{ $json.priority }}", "rightValue": "P2", "operator": { "type": "string", "operation": "equals" } }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "P2_Team"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "sd-sla-05-switch",
+      "name": "Route by Priority (Switch)",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [920, 0]
+    },
+    {
+      "parameters": {},
+      "id": "sd-sla-06-skip",
+      "name": "Skip Non-Escalated Priority",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1160, 200]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "sdNotifyWfD27001",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "sd-sla-07-notify-p1",
+      "name": "Notify Lead via [SD] Notify (P1)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [1160, -140]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "sdNotifyWfD27001",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "sd-sla-08-notify-p2",
+      "name": "Notify Team via [SD] Notify (P2)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [1160, 40]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Init SLA Check').first().json.apiBaseUrl }}/tickets/{{ $json.ticketId }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ body: `[SLA ESCALATED] Automated escalation triggered (${$json.idempotencyKey}). Notification dispatched to ${$json.recipient} (status: ${$json.deliveryStatus}).`, isInternal: true }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "sd-sla-09-comment",
+      "name": "Post Internal Escalated Comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [1440, -50],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "REPLACE_WITH_LOCAL_CREDENTIAL_ID",
+          "name": "SupportDesk Agent JWT"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (Every 15m)": {
+      "main": [[{ "node": "Init SLA Check", "type": "main", "index": 0 }]]
+    },
+    "Init SLA Check": {
+      "main": [[{ "node": "Fetch Tickets Page", "type": "main", "index": 0 }]]
+    },
+    "Fetch Tickets Page": {
+      "main": [[{ "node": "Filter Overdue Unassigned & Normalize", "type": "main", "index": 0 }]]
+    },
+    "Filter Overdue Unassigned & Normalize": {
+      "main": [[{ "node": "Route by Priority (Switch)", "type": "main", "index": 0 }]]
+    },
+    "Route by Priority (Switch)": {
+      "main": [
+        [{ "node": "Notify Lead via [SD] Notify (P1)", "type": "main", "index": 0 }],
+        [{ "node": "Notify Team via [SD] Notify (P2)", "type": "main", "index": 0 }],
+        [{ "node": "Skip Non-Escalated Priority", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notify Lead via [SD] Notify (P1)": {
+      "main": [[{ "node": "Post Internal Escalated Comment", "type": "main", "index": 0 }]]
+    },
+    "Notify Team via [SD] Notify (P2)": {
+      "main": [[{ "node": "Post Internal Escalated Comment", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "binaryMode": "separate",
+    "errorWorkflow": "sdErrorHdrD27001"
+  },
+  "staticData": null,
+  "pinData": {},
+  "tags": []
+}
